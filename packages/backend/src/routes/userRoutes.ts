@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../prisma.js';
 import { LedgerService } from '../services/ledgerService.js';
+import { computeIsAdmin, requireAuth } from '../middleware/authMiddleware.js';
 
 export const userRouter = Router();
 
@@ -8,9 +9,13 @@ export const userRouter = Router();
  * GET /api/user/profile/:id
  * Full contributor profile, Trust Score, quests, approval rate, referrals
  */
-userRouter.get('/profile/:id', async (req: Request, res: Response): Promise<void> => {
+userRouter.get('/profile/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
+    if (id !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'Cannot view profile of another user.' });
+      return;
+    }
 
     const user = await prisma.user.findUnique({
       where: { id },
@@ -70,6 +75,7 @@ userRouter.get('/profile/:id', async (req: Request, res: Response): Promise<void
         trustScore: user.trustScore,
         status: user.status,
         referralCode: user.referralCode,
+        isAdmin: computeIsAdmin(user, req.auth?.authMode),
         createdAt: user.createdAt,
       },
       stats: {
@@ -91,9 +97,13 @@ userRouter.get('/profile/:id', async (req: Request, res: Response): Promise<void
  * GET /api/user/balance/:id
  * Available balance, pending cashouts, settled withdrawals, and ledger events
  */
-userRouter.get('/balance/:id', async (req: Request, res: Response): Promise<void> => {
+userRouter.get('/balance/:id', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
+    if (id !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'Cannot view balance of another user.' });
+      return;
+    }
 
     const balanceAccount = await prisma.balanceAccount.findUnique({
       where: { userId: id },
@@ -133,9 +143,16 @@ userRouter.get('/balance/:id', async (req: Request, res: Response): Promise<void
  * POST /api/user/withdraw
  * Initiates non-custodial cash-out request to user wallet
  */
-userRouter.post('/withdraw', async (req: Request, res: Response): Promise<void> => {
+userRouter.post('/withdraw', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { userId, amount, destinationAddress, network } = req.body;
+    const requestedUserId = req.body.userId;
+    const userId = requestedUserId || req.auth!.userId;
+    const { amount, destinationAddress, network } = req.body;
+
+    if (userId !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'Cannot submit withdrawal for another user.' });
+      return;
+    }
 
     if (!userId || !amount || !destinationAddress) {
       res.status(400).json({ error: 'Missing required withdrawal fields' });

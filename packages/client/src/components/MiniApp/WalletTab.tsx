@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../api.js';
+import { SignInPromptCard } from '../SignInPromptCard.js';
 import { Wallet, ArrowUpRight, Clock, CheckCircle2, ShieldCheck, X, AlertCircle } from 'lucide-react';
 
 export const WalletTab: React.FC = () => {
-  const { user, balance, refreshUser } = useAuth();
+  const { user, balance, refreshUser, loading: authLoading } = useAuth();
   const [showWithdrawModal, setShowWithdrawModal] = useState<boolean>(false);
   const [withdrawAmount, setWithdrawAmount] = useState<string>('');
   const [network, setNetwork] = useState<string>('TON');
@@ -16,6 +17,15 @@ export const WalletTab: React.FC = () => {
   useEffect(() => {
     refreshUser();
   }, []);
+
+  if (!authLoading && !user) {
+    return (
+      <SignInPromptCard
+        title="Sign in to Access Wallet"
+        description="Connect your Telegram account to view your earned USDT balance and withdraw to your TON or EVM wallet."
+      />
+    );
+  }
 
   const handleWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();

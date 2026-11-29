@@ -151,4 +151,79 @@ export class TelegramBotService {
       console.warn(`Failed to send Telegram notification to ${telegramId}:`, e);
     }
   }
+
+  /**
+   * Extracts a public @channel handle or numeric chat_id suitable for Telegram Bot getChatMember
+   */
+  static extractChatTarget(urlOrHandle?: string | null): string | number | null {
+    if (!urlOrHandle) return null;
+    const trimmed = urlOrHandle.trim();
+    if (!trimmed) return null;
+
+    if (/^-?\d+$/.test(trimmed)) {
+      return Number(trimmed);
+    }
+
+    if (trimmed.startsWith('@')) {
+      const clean = trimmed.slice(1).split(/[/?#]/)[0];
+      return clean ? `@${clean}` : null;
+    }
+
+    try {
+      const parsed = new URL(trimmed);
+      if (!parsed.hostname.endsWith('t.me') && !parsed.hostname.endsWith('telegram.me')) {
+        return null;
+      }
+      const segment = parsed.pathname.split('/').filter(Boolean)[0];
+      // Private invite hashes (+abc or joinchat/abc) cannot be resolved by username
+      if (!segment || segment.startsWith('+') || segment === 'joinchat') {
+        return null;
+      }
+      return `@${segment.replace(/^@/, '')}`;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Checks real Telegram channel/group membership via Bot API getChatMember.
+   * Note: Telegram requires the bot to be an administrator of the target channel/group.
+   */
+  static async verifyChannelMembership(
+    channelUrlOrHandle: string | null | undefined,
+    telegramUserId: string
+  ): Promise<{ checked: boolean; isMember: boolean; reason?: string }> {
+    if (!this.bot || !this.isLive()) {
+      return { checked: false, isMember: false, reason: 'Telegram bot is not running in live mode' };
+    }
+
+    const chatTarget = this.extractChatTarget(channelUrlOrHandle);
+    if (!chatTarget) {
+      return {
+        checked: false,
+        isMember: false,
+        reason: 'Channel URL is missing or uses a private invite link',
+      };
+    }
+
+    const userIdNum = Number(telegramUserId);
+    if (!Number.isSafeInteger(userIdNum) || userIdNum <= 0) {
+      return { checked: false, isMember: false, reason: 'Invalid numeric Telegram user ID' };
+    }
+
+    try {
+      const member = await this.bot.api.getChatMember(chatTarget, userIdNum);
+      const isMember =
+        member.status === 'creator' ||
+        member.status === 'administrator' ||
+        member.status === 'member' ||
+        (member.status === 'restricted' && Boolean((member as any).is_member));
+
+      return { checked: true, isMember };
+    } catch (err: any) {
+      const msg = err?.description || err?.message || 'Unable to verify membership automatically';
+      console.warn(`⚠️ getChatMember(${String(chatTarget)}, ${userIdNum}) skipped: ${msg}`);
+      return { checked: false, isMember: false, reason: msg };
+    }
+  }
 }

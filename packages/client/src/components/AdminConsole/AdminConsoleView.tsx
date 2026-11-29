@@ -27,6 +27,16 @@ export const AdminConsoleView: React.FC = () => {
     title: string;
   } | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [authorizePrompt, setAuthorizePrompt] = useState<{
+    id: string;
+    amount: number;
+    currency: string;
+    network: string;
+    destinationAddress: string;
+    username?: string;
+  } | null>(null);
+  const [txHashInput, setTxHashInput] = useState('');
+  const [authorizingPayout, setAuthorizingPayout] = useState(false);
 
   const loadData = async () => {
     try {
@@ -62,13 +72,20 @@ export const AdminConsoleView: React.FC = () => {
     }
   };
 
-  const handleAuthorizeWithdrawal = async (id: string) => {
+  const submitAuthorizePayout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authorizePrompt || !txHashInput.trim()) return;
     try {
-      const res = await api.authorizeWithdrawal(id);
+      setAuthorizingPayout(true);
+      const res = await api.authorizeWithdrawal(authorizePrompt.id, txHashInput.trim());
       setBanner({ type: 'success', text: res.message });
+      setAuthorizePrompt(null);
+      setTxHashInput('');
       await loadData();
     } catch (err: any) {
       setBanner({ type: 'error', text: err.message });
+    } finally {
+      setAuthorizingPayout(false);
     }
   };
 
@@ -343,7 +360,17 @@ export const AdminConsoleView: React.FC = () => {
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handleAuthorizeWithdrawal(w.id)}
+                        onClick={() => {
+                          setTxHashInput('');
+                          setAuthorizePrompt({
+                            id: w.id,
+                            amount: w.amount,
+                            currency: w.currency,
+                            network: w.network,
+                            destinationAddress: w.destinationAddress,
+                            username: w.user?.username,
+                          });
+                        }}
                         className="py-2 px-3.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 min-h-[40px]"
                       >
                         <CheckCircle2 className="w-4 h-4" />
@@ -594,6 +621,84 @@ export const AdminConsoleView: React.FC = () => {
                 className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-xl text-xs font-semibold min-h-[42px]"
               >
                 Confirm Reject
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Authorize Payout with Real On-Chain TxHash Dialog */}
+      {authorizePrompt && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setAuthorizePrompt(null);
+              setTxHashInput('');
+            }
+          }}
+        >
+          <form
+            onSubmit={submitAuthorizePayout}
+            className="w-full max-w-md bg-[#13151B] border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          >
+            <div>
+              <h3 className="text-base font-semibold text-white">Authorize & Settle Payout</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Send <strong className="text-emerald-400 font-mono">${authorizePrompt.amount.toFixed(2)} {authorizePrompt.currency}</strong> on{' '}
+                <strong className="text-zinc-200 font-mono">{authorizePrompt.network}</strong> from your wallet, then paste the transaction hash below.
+              </p>
+            </div>
+
+            <div className="p-3 bg-[#0E1015] border border-white/[0.07] rounded-xl space-y-1 text-xs">
+              <div className="flex items-center justify-between text-zinc-400">
+                <span>Recipient (@{authorizePrompt.username || 'user'})</span>
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard.writeText(authorizePrompt.destinationAddress)}
+                  className="text-[#3390EC] hover:text-sky-300 font-medium"
+                >
+                  Copy Address
+                </button>
+              </div>
+              <p className="font-mono text-zinc-200 break-all select-all">
+                {authorizePrompt.destinationAddress}
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="admin-payout-txhash" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                On-Chain Transaction Hash (txHash)
+              </label>
+              <input
+                id="admin-payout-txhash"
+                type="text"
+                required
+                minLength={6}
+                value={txHashInput}
+                onChange={(e) => setTxHashInput(e.target.value)}
+                placeholder="Paste TON or EVM tx hash (min 6 chars)..."
+                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-3 text-[13px] font-mono text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthorizePrompt(null);
+                  setTxHashInput('');
+                }}
+                className="flex-1 py-2.5 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 rounded-xl text-xs font-medium min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={authorizingPayout}
+                className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold min-h-[42px]"
+              >
+                {authorizingPayout ? 'Settling...' : 'Confirm & Record Hash'}
               </button>
             </div>
           </form>

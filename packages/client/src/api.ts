@@ -1,11 +1,19 @@
 const API_BASE = '/api';
 
+let apiSessionToken: string | null =
+  typeof window !== 'undefined' ? window.localStorage.getItem('nexera_tg_session') : null;
+
+export function setApiSessionToken(token: string | null) {
+  apiSessionToken = token;
+}
+
 export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
   const response = await fetch(url, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
+      ...(apiSessionToken ? { Authorization: `Bearer ${apiSessionToken}` } : {}),
       ...options.headers,
     },
   });
@@ -20,7 +28,12 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
 export const api = {
   // Auth
   getAuthConfig: () =>
-    request<{ botUsername: string | null; telegramAuthConfigured: boolean; demoModeEnabled: boolean }>('/auth/config'),
+    request<{
+      botUsername: string | null;
+      telegramAuthConfigured: boolean;
+      demoModeEnabled: boolean;
+      adminPasscodeEnabled?: boolean;
+    }>('/auth/config'),
 
   authTelegram: (data: { initData?: string; mockUser?: any; referralCode?: string }) =>
     request<{ user: any; authMode?: string; sessionToken?: string }>('/auth/telegram', {
@@ -40,6 +53,12 @@ export const api = {
       body: JSON.stringify({ sessionToken }),
     }),
 
+  adminLogin: (passcode: string) =>
+    request<{ user: any; authMode: string; sessionToken: string }>('/auth/admin-login', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    }),
+
   // Campaigns
   getCampaigns: (category?: string, search?: string, minReward?: number, status?: string, projectId?: string) => {
     const params = new URLSearchParams();
@@ -52,6 +71,19 @@ export const api = {
   },
 
   getProjects: () => request<any[]>('/campaigns/projects/list'),
+
+  createProject: (data: {
+    name: string;
+    description?: string;
+    website?: string;
+    telegramChannel?: string;
+    twitterHandle?: string;
+    contactEmail?: string;
+  }) =>
+    request<any>('/campaigns/projects', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 
   getCampaign: (id: string) => request<any>(`/campaigns/${id}`),
 

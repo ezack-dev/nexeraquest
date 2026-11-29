@@ -3,51 +3,14 @@ import crypto from 'crypto';
 import { prisma } from '../prisma.js';
 import { TrustService } from '../services/trustService.js';
 import { TelegramBotService } from '../services/telegramBot.js';
+import {
+  computeIsAdmin,
+  requireAuth,
+  signSessionToken,
+  verifySessionToken,
+} from '../middleware/authMiddleware.js';
 
 export const authRouter = Router();
-
-function getSessionSecret(): string {
-  return process.env.SESSION_SECRET || process.env.TELEGRAM_BOT_TOKEN || 'nexeraquest_dev_session_secret';
-}
-
-function signSessionToken(userId: string, authMode: string): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      uid: userId,
-      mode: authMode,
-      exp: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 days
-    })
-  ).toString('base64url');
-
-  const sig = crypto
-    .createHmac('sha256', getSessionSecret())
-    .update(payload)
-    .digest('base64url');
-
-  return `${payload}.${sig}`;
-}
-
-function verifySessionToken(token: string): { uid: string; mode: string } | null {
-  try {
-    const [payload, sig] = token.split('.');
-    if (!payload || !sig) return null;
-
-    const expectedSig = crypto
-      .createHmac('sha256', getSessionSecret())
-      .update(payload)
-      .digest('base64url');
-
-    if (sig.length !== expectedSig.length) return null;
-    if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expectedSig))) return null;
-
-    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (!decoded.uid || !decoded.exp || decoded.exp < Date.now()) return null;
-
-    return { uid: decoded.uid, mode: decoded.mode || 'telegram_widget' };
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Validates Telegram Mini App initData hash using WebAppData HMAC-SHA256
@@ -215,7 +178,7 @@ async function upsertTelegramUser(params: {
   return user;
 }
 
-function formatUserResponse(user: any) {
+function formatUserResponse(user: any, authMode?: string) {
   return {
     id: user.id,
     telegramId: user.telegramId,
@@ -227,18 +190,20 @@ function formatUserResponse(user: any) {
     status: user.status,
     referralCode: user.referralCode,
     balance: user.balanceAccount,
+    isAdmin: computeIsAdmin(user, authMode),
   };
 }
 
 /**
  * GET /api/auth/config
- * Public auth configuration for client (Telegram bot handle & Hybrid demo availability)
+ * Public auth configuration for client (Telegram bot handle, admin fallback, & demo flag)
  */
 authRouter.get('/config', (_req: Request, res: Response): void => {
   res.json({
     botUsername: TelegramBotService.getBotUsername(),
     telegramAuthConfigured: TelegramBotService.isLive(),
     demoModeEnabled: process.env.ENABLE_DEMO_AUTH !== 'false',
+    adminPasscodeEnabled: Boolean(process.env.ADMIN_PASSCODE?.trim()),
   });
 });
 
@@ -313,9 +278,9 @@ authRouter.post('/telegram', async (req: Request, res: Response): Promise<void> 
     });
 
     res.json({
-      user: formatUserResponse(user),
+      user: formatUserResponse(user, authMode),
       authMode,
-      sessionToken: authMode === 'telegram_miniapp' ? signSessionToken(user.id, authMode) : undefined,
+      sessionToken: signSessionToken(user.id, authMode),
     });
   } catch (error: any) {
     console.error('Auth error:', error);
@@ -354,7 +319,7 @@ authRouter.post('/telegram-widget', async (req: Request, res: Response): Promise
     });
 
     res.json({
-      user: formatUserResponse(user),
+      user: formatUserResponse(user, 'telegram_widget'),
       authMode: 'telegram_widget',
       sessionToken: signSessionToken(user.id, 'telegram_widget'),
     });
@@ -393,8 +358,52 @@ authRouter.post('/session', async (req: Request, res: Response): Promise<void> =
     }
 
     res.json({
-      user: formatUserResponse(user),
+      user: formatUserResponse(user, decoded.mode),
       authMode: decoded.mode,
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/auth/admin-login
+ * Optional admin passcode fallback when ADMIN_PASSCODE env var is configured
+ */
+authRouter.post('/admin-login', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const configuredPasscode = process.env.ADMIN_PASSCODE?.trim();
+    if (!configuredPasscode) {
+      res.status(400).json({
+        error: 'Admin passcode login is disabled. Sign in with an authorized admin Telegram account.',
+      });
+      return;
+    }
+
+    const submitted = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    if (!submitted) {
+      res.status(400).json({ error: 'Passcode is required.' });
+      return;
+    }
+
+    const expectedHash = crypto.createHash('sha256').update(configuredPasscode).digest();
+    const actualHash = crypto.createHash('sha256').update(submitted).digest();
+    if (!crypto.timingSafeEqual(expectedHash, actualHash)) {
+      res.status(401).json({ error: 'Invalid admin passcode.' });
+      return;
+    }
+
+    const user = await upsertTelegramUser({
+      telegramId: 'admin_passcode_operator',
+      username: 'admin_operator',
+      firstName: 'Platform',
+      lastName: 'Admin',
+    });
+
+    res.json({
+      user: formatUserResponse(user, 'admin_passcode'),
+      authMode: 'admin_passcode',
+      sessionToken: signSessionToken(user.id, 'admin_passcode'),
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -405,15 +414,21 @@ authRouter.post('/session', async (req: Request, res: Response): Promise<void> =
  * POST /api/auth/referral/bind
  * Attaches a referrer code with cyclic/self-referral protection
  */
-authRouter.post('/referral/bind', async (req: Request, res: Response): Promise<void> => {
+authRouter.post('/referral/bind', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const { userId, referralCode } = req.body;
-    if (!userId || !referralCode) {
+    const effectiveUserId = userId || req.auth!.userId;
+    if (!effectiveUserId || !referralCode) {
       res.status(400).json({ error: 'Missing userId or referralCode' });
       return;
     }
 
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (effectiveUserId !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'You can only bind a referral for your own account.' });
+      return;
+    }
+
+    const user = await prisma.user.findUnique({ where: { id: effectiveUserId } });
     if (!user) {
       res.status(404).json({ error: 'User not found' });
       return;
@@ -430,14 +445,14 @@ authRouter.post('/referral/bind', async (req: Request, res: Response): Promise<v
       return;
     }
 
-    const hasCycle = await TrustService.checkReferralCycle(userId, referrer.id);
+    const hasCycle = await TrustService.checkReferralCycle(effectiveUserId, referrer.id);
     if (hasCycle) {
       res.status(400).json({ error: 'Cyclic or self-referral rejected by anti-fraud policy' });
       return;
     }
 
     const updated = await prisma.user.update({
-      where: { id: userId },
+      where: { id: effectiveUserId },
       data: { referredById: referrer.id },
     });
 

@@ -2,19 +2,27 @@ import { Router, Request, Response } from 'express';
 import { prisma } from '../prisma.js';
 import { VerificationService } from '../services/verificationService.js';
 import { TrustService } from '../services/trustService.js';
+import { requireAuth } from '../middleware/authMiddleware.js';
 
 export const taskRouter = Router();
 
 /**
  * POST /api/tasks/start
- * Starts a task instance for a contributor
+ * Starts a task instance for the authenticated contributor
  */
-taskRouter.post('/start', async (req: Request, res: Response): Promise<void> => {
+taskRouter.post('/start', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { campaignId, userId } = req.body;
+    const { campaignId } = req.body;
+    const requestedUserId = req.body.userId;
+    const userId = requestedUserId || req.auth!.userId;
 
     if (!campaignId || !userId) {
       res.status(400).json({ error: 'Missing campaignId or userId' });
+      return;
+    }
+
+    if (userId !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'Cannot start a task for another user.' });
       return;
     }
 
@@ -39,7 +47,7 @@ taskRouter.post('/start', async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    // 3. Campaign availability check
+    // 3. Campaign availability check (reserving SUBMITTED slots to prevent over-subscription)
     const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
     if (!campaign) {
       res.status(404).json({ error: 'Campaign not found' });
@@ -51,12 +59,7 @@ taskRouter.post('/start', async (req: Request, res: Response): Promise<void> => 
       return;
     }
 
-    if (campaign.completedSlots >= campaign.targetSlots) {
-      res.status(400).json({ error: 'All reward slots for this campaign have already been claimed!' });
-      return;
-    }
-
-    // 4. Duplicate prevention: check if user already has an active or approved task
+    // 4. Duplicate prevention: check if user already has an active, submitted, or approved task
     const existing = await prisma.taskInstance.findFirst({
       where: {
         campaignId,
@@ -70,10 +73,22 @@ taskRouter.post('/start', async (req: Request, res: Response): Promise<void> => 
         res.status(400).json({ error: 'You have already completed this quest and received your reward.' });
         return;
       }
+      if (existing.status === 'SUBMITTED') {
+        res.status(400).json({ error: 'Your proof is already submitted and awaiting admin review.' });
+        return;
+      }
       // Return existing in-progress task instance
       res.json({
         message: 'Task already in progress',
         taskInstance: existing,
+      });
+      return;
+    }
+
+    const occupiedSlots = await VerificationService.getOccupiedSlotsCount(campaignId);
+    if (campaign.completedSlots >= campaign.targetSlots || occupiedSlots >= campaign.targetSlots) {
+      res.status(400).json({
+        error: 'All reward slots for this campaign are already filled or pending review!',
       });
       return;
     }
@@ -101,9 +116,9 @@ taskRouter.post('/start', async (req: Request, res: Response): Promise<void> => 
 
 /**
  * POST /api/tasks/:id/verify
- * Initiates automatic verification or submits proof
+ * Initiates Telegram membership verification or submits proof for Admin review
  */
-taskRouter.post('/:id/verify', async (req: Request, res: Response): Promise<void> => {
+taskRouter.post('/:id/verify', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
     const { payload } = req.body;
@@ -118,8 +133,18 @@ taskRouter.post('/:id/verify', async (req: Request, res: Response): Promise<void
       return;
     }
 
+    if (task.userId !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'You can only submit proof for your own quest.' });
+      return;
+    }
+
     if (task.status === 'APPROVED') {
       res.status(400).json({ error: 'Task has already been approved and rewarded.' });
+      return;
+    }
+
+    if (task.status === 'SUBMITTED') {
+      res.status(400).json({ error: 'Proof has already been submitted and is awaiting admin review.' });
       return;
     }
 
@@ -146,17 +171,22 @@ taskRouter.post('/:id/verify', async (req: Request, res: Response): Promise<void
       res.json(result);
     }
   } catch (error: any) {
-    res.status(500).json({ error: error.message });
+    res.status(400).json({ error: error.message || 'Verification failed' });
   }
 });
 
 /**
  * GET /api/tasks/user/:userId
- * Retrieves user's tasks
+ * Retrieves authenticated user's tasks
  */
-taskRouter.get('/user/:userId', async (req: Request, res: Response): Promise<void> => {
+taskRouter.get('/user/:userId', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const userId = String(req.params.userId);
+    if (userId !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'Cannot view tasks for another user.' });
+      return;
+    }
+
     const tasks = await prisma.taskInstance.findMany({
       where: { userId },
       include: {

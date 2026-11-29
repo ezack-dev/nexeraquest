@@ -1,21 +1,26 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../prisma.js';
 import { LedgerService } from '../services/ledgerService.js';
+import { optionalAuth, requireAdmin } from '../middleware/authMiddleware.js';
 
 export const campaignRouter = Router();
 
 /**
  * GET /api/campaigns
- * Lists public active campaigns with filters
+ * Lists public active campaigns (or all campaigns for admins) with reserved slot counts
  */
-campaignRouter.get('/', async (req: Request, res: Response): Promise<void> => {
+campaignRouter.get('/', optionalAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const { category, search, minReward, status, projectId } = req.query;
 
     const where: any = {};
 
-    if (status !== 'ALL') {
-      where.status = (status as string) || 'ACTIVE';
+    if (status === 'ALL' && req.auth?.isAdmin) {
+      // Admins can view all campaign states inside Project Portal
+    } else if (status && req.auth?.isAdmin) {
+      where.status = status as string;
+    } else {
+      where.status = 'ACTIVE';
     }
 
     if (projectId) {
@@ -53,7 +58,34 @@ campaignRouter.get('/', async (req: Request, res: Response): Promise<void> => {
       orderBy: { createdAt: 'desc' },
     });
 
-    res.json(campaigns);
+    const campaignIds = campaigns.map((c) => c.id);
+    const pendingGroups =
+      campaignIds.length > 0
+        ? await prisma.taskInstance.groupBy({
+            by: ['campaignId'],
+            where: {
+              campaignId: { in: campaignIds },
+              status: 'SUBMITTED',
+            },
+            _count: { _all: true },
+          })
+        : [];
+
+    const pendingCountMap = new Map<string, number>();
+    for (const row of pendingGroups) {
+      pendingCountMap.set(row.campaignId, row._count._all);
+    }
+
+    const enriched = campaigns.map((c) => {
+      const pendingReviewSlots = pendingCountMap.get(c.id) || 0;
+      return {
+        ...c,
+        pendingReviewSlots,
+        reservedSlots: Math.min(c.targetSlots, c.completedSlots + pendingReviewSlots),
+      };
+    });
+
+    res.json(enriched);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -61,9 +93,9 @@ campaignRouter.get('/', async (req: Request, res: Response): Promise<void> => {
 
 /**
  * GET /api/campaigns/projects/list
- * Lists registered Web3 project sponsors for the Project Portal
+ * Admin-only: Lists registered Web3 project sponsors
  */
-campaignRouter.get('/projects/list', async (_req: Request, res: Response): Promise<void> => {
+campaignRouter.get('/projects/list', requireAdmin, async (_req: Request, res: Response): Promise<void> => {
   try {
     const projects = await prisma.project.findMany({
       orderBy: { createdAt: 'asc' },
@@ -75,10 +107,41 @@ campaignRouter.get('/projects/list', async (_req: Request, res: Response): Promi
 });
 
 /**
- * GET /api/campaigns/:id
- * Retrieves campaign detail with task instances count
+ * POST /api/campaigns/projects
+ * Admin-only: Registers a new sponsor/project brand when sponsors onboard via admin
  */
-campaignRouter.get('/:id', async (req: Request, res: Response): Promise<void> => {
+campaignRouter.post('/projects', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { name, description, website, telegramChannel, twitterHandle, contactEmail } = req.body;
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    if (!trimmedName) {
+      res.status(400).json({ error: 'Sponsor project name is required.' });
+      return;
+    }
+
+    const project = await prisma.project.create({
+      data: {
+        name: trimmedName,
+        description: description?.trim() || null,
+        website: website?.trim() || null,
+        telegramChannel: telegramChannel?.trim() || null,
+        twitterHandle: twitterHandle?.trim() || null,
+        contactEmail: contactEmail?.trim() || null,
+        status: 'APPROVED',
+      },
+    });
+
+    res.status(201).json(project);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * GET /api/campaigns/:id
+ * Retrieves campaign detail
+ */
+campaignRouter.get('/:id', optionalAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
     const campaign = await prisma.campaign.findUnique({
@@ -91,12 +154,20 @@ campaignRouter.get('/:id', async (req: Request, res: Response): Promise<void> =>
       },
     });
 
-    if (!campaign) {
+    if (!campaign || (campaign.status !== 'ACTIVE' && !req.auth?.isAdmin)) {
       res.status(404).json({ error: 'Campaign not found' });
       return;
     }
 
-    res.json(campaign);
+    const pendingReviewSlots = await prisma.taskInstance.count({
+      where: { campaignId: id, status: 'SUBMITTED' },
+    });
+
+    res.json({
+      ...campaign,
+      pendingReviewSlots,
+      reservedSlots: Math.min(campaign.targetSlots, campaign.completedSlots + pendingReviewSlots),
+    });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -104,9 +175,9 @@ campaignRouter.get('/:id', async (req: Request, res: Response): Promise<void> =>
 
 /**
  * POST /api/campaigns
- * Project sponsor creates a new campaign
+ * Admin-only: Creates a new campaign on behalf of a sponsor
  */
-campaignRouter.post('/', async (req: Request, res: Response): Promise<void> => {
+campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const {
       projectId,
@@ -161,7 +232,7 @@ campaignRouter.post('/', async (req: Request, res: Response): Promise<void> => {
  * POST /api/campaigns/:id/fund
  * Locks escrow funds and marks campaign as funded
  */
-campaignRouter.post('/:id/fund', async (req: Request, res: Response): Promise<void> => {
+campaignRouter.post('/:id/fund', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
     const { depositRef } = req.body;
@@ -200,7 +271,7 @@ campaignRouter.post('/:id/fund', async (req: Request, res: Response): Promise<vo
  * GET /api/campaigns/:id/telemetry
  * Real-time campaign statistics for project dashboard
  */
-campaignRouter.get('/:id/telemetry', async (req: Request, res: Response): Promise<void> => {
+campaignRouter.get('/:id/telemetry', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
     const campaign = await prisma.campaign.findUnique({
@@ -260,7 +331,7 @@ campaignRouter.get('/:id/telemetry', async (req: Request, res: Response): Promis
  * GET /api/campaigns/:id/export
  * Exports verified participants for project sponsors
  */
-campaignRouter.get('/:id/export', async (req: Request, res: Response): Promise<void> => {
+campaignRouter.get('/:id/export', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
     const tasks = await prisma.taskInstance.findMany({
@@ -304,7 +375,7 @@ campaignRouter.get('/:id/export', async (req: Request, res: Response): Promise<v
  * POST /api/campaigns/:id/close
  * Closes campaign and refunds unclaimed escrow to project
  */
-campaignRouter.post('/:id/close', async (req: Request, res: Response): Promise<void> => {
+campaignRouter.post('/:id/close', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
     const campaign = await prisma.campaign.findUnique({ where: { id } });

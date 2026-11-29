@@ -2,15 +2,20 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { TaskInstance } from '../../types.js';
+import { SignInPromptCard } from '../SignInPromptCard.js';
 import { CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
 
 export const MyTasksTab: React.FC = () => {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [tasks, setTasks] = useState<TaskInstance[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
 
   const fetchTasks = async () => {
-    if (!user) return;
+    if (!user) {
+      setTasks([]);
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
       const data = await api.getUserTasks(user.id);
@@ -25,6 +30,15 @@ export const MyTasksTab: React.FC = () => {
   useEffect(() => {
     fetchTasks();
   }, [user]);
+
+  if (!authLoading && !user) {
+    return (
+      <SignInPromptCard
+        title="Sign in to View My Quests"
+        description="Connect your Telegram account to track submitted proofs, pending reviews, and earned quests."
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">

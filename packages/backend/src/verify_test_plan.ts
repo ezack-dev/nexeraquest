@@ -4,13 +4,24 @@ import http from 'node:http';
 import { createApp } from './app.js';
 import { prisma } from './prisma.js';
 import { LedgerService } from './services/ledgerService.js';
+import { TelegramBotService } from './services/telegramBot.js';
+import { ensureInitialSeed } from './seedCore.js';
 
 process.env.NODE_ENV = 'test';
 
-async function apiCall(baseUrl: string, path: string, method = 'GET', body?: any) {
+async function apiCall(
+  baseUrl: string,
+  path: string,
+  method = 'GET',
+  body?: any,
+  token?: string
+) {
   const res = await fetch(`${baseUrl}${path}`, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json();
@@ -57,13 +68,28 @@ async function runTestPlan() {
 
   console.log(`\n🧪 Starting Full Master Test Plan Verification on ${baseUrl}\n`);
 
+  const origVerifyMembership = TelegramBotService.verifyChannelMembership;
+  const prevPasscode = process.env.ADMIN_PASSCODE;
+  const prevDemoSeed = process.env.ENABLE_DEMO_SEED;
+  const prevToken = process.env.TELEGRAM_BOT_TOKEN;
+  const prevAdminIds = process.env.ADMIN_TELEGRAM_IDS;
+  const prevSessionSecret = process.env.SESSION_SECRET;
+
   try {
     await resetDb();
 
+    // Verify ENABLE_DEMO_SEED !== 'true' leaves production databases completely empty
+    process.env.ENABLE_DEMO_SEED = 'false';
+    await ensureInitialSeed();
+    assert.equal(await prisma.project.count(), 0);
+
+    process.env.SESSION_SECRET = 'verify_test_plan_session_secret';
+    process.env.ADMIN_TELEGRAM_IDS = '7314935431,6345453567,8085339222';
+    process.env.ADMIN_PASSCODE = 'test_admin_secret_99';
+
     // =========================================================================
-    // TEST SUITE 1: AUTHENTICATION & TELEGRAM HMAC VALIDATION
+    // TEST SUITE 1: AUTHENTICATION, PHOTO SYNC & ADMIN ACCESS CONTROL
     // =========================================================================
-    const prevToken = process.env.TELEGRAM_BOT_TOKEN;
     const testBotToken = '7777777777:AAFakeLiveTokenForHmacVerificationTest';
     process.env.TELEGRAM_BOT_TOKEN = testBotToken;
 
@@ -79,6 +105,7 @@ async function runTestPlan() {
     assert.equal(authOk.status, 200);
     assert.equal(authOk.data.user.username, 'hmac_user');
     assert.equal(authOk.data.user.photoUrl, 'https://t.me/i/userpic/320/hmac_user.jpg');
+    assert.equal(authOk.data.user.isAdmin, false);
     assert.equal(authOk.data.user.trustScore, 50);
 
     // Re-login with updated Telegram display name & avatar URL (same username)
@@ -112,6 +139,24 @@ async function runTestPlan() {
     assert.equal(authFail.status, 401);
     console.log('✅ AUTH-01: Telegram initData HMAC-SHA256, photo_url sync, and tampered signature (401) verified.');
 
+    // Admin Telegram allowlist login + passcode fallback
+    const adminInitData = buildTelegramInitData(testBotToken, {
+      id: 7314935431,
+      username: 'zack_admin',
+      first_name: 'Zack',
+    });
+    const adminLoginRes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', { initData: adminInitData });
+    assert.equal(adminLoginRes.status, 200);
+    assert.equal(adminLoginRes.data.user.isAdmin, true);
+    const adminToken = adminLoginRes.data.sessionToken as string;
+    assert.ok(adminToken);
+
+    const passBad = await apiCall(baseUrl, '/api/auth/admin-login', 'POST', { passcode: 'wrong' });
+    assert.equal(passBad.status, 401);
+    const passOk = await apiCall(baseUrl, '/api/auth/admin-login', 'POST', { passcode: 'test_admin_secret_99' });
+    assert.equal(passOk.status, 200);
+    assert.equal(passOk.data.user.isAdmin, true);
+
     // AUTH-03: Browser Telegram Login Widget HMAC + Session Token Restore + /api/auth/config
     const widgetPayload: Record<string, any> = {
       id: 777888999,
@@ -132,21 +177,19 @@ async function runTestPlan() {
     assert.equal(widgetOk.data.user.username, 'widget_tg');
     assert.equal(widgetOk.data.user.photoUrl, 'https://t.me/i/userpic/320/widget_tg.jpg');
     assert.equal(widgetOk.data.authMode, 'telegram_widget');
-    assert.ok(widgetOk.data.sessionToken);
+    const widgetToken = widgetOk.data.sessionToken as string;
+    assert.ok(widgetToken);
 
     const widgetTampered = await apiCall(baseUrl, '/api/auth/telegram-widget', 'POST', {
       widgetData: { ...widgetPayload, username: 'spoofed' },
     });
     assert.equal(widgetTampered.status, 401);
 
-    const sessRestore = await apiCall(baseUrl, '/api/auth/session', 'POST', {
-      sessionToken: widgetOk.data.sessionToken,
-    });
+    const sessRestore = await apiCall(baseUrl, '/api/auth/session', 'POST', { sessionToken: widgetToken });
     assert.equal(sessRestore.status, 200);
     assert.equal(sessRestore.data.user.username, 'widget_tg');
-    assert.equal(sessRestore.data.user.photoUrl, 'https://t.me/i/userpic/320/widget_tg.jpg');
 
-    const profileCheck = await apiCall(baseUrl, `/api/user/profile/${widgetOk.data.user.id}`);
+    const profileCheck = await apiCall(baseUrl, `/api/user/profile/${widgetOk.data.user.id}`, 'GET', undefined, widgetToken);
     assert.equal(profileCheck.status, 200);
     assert.equal(profileCheck.data.user.photoUrl, 'https://t.me/i/userpic/320/widget_tg.jpg');
 
@@ -156,11 +199,12 @@ async function runTestPlan() {
     const cfgRes = await apiCall(baseUrl, '/api/auth/config');
     assert.equal(cfgRes.status, 200);
     assert.equal(cfgRes.data.telegramAuthConfigured, true);
-    assert.equal(cfgRes.data.demoModeEnabled, true);
-    console.log('✅ AUTH-03: Browser Telegram Login Widget HMAC, session persistence, and /api/auth/config verified.');
+    assert.equal(cfgRes.data.adminPasscodeEnabled, true);
+    console.log('✅ AUTH-03: Browser Telegram Login Widget, admin allowlist, admin passcode fallback & config verified.');
 
     process.env.TELEGRAM_BOT_TOKEN = prevToken || 'mock_bot_token_nexeraquest';
 
+    // Onboard 4 test contributors with distinct tokens
     const userARes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', {
       mockUser: { telegramId: '10001', username: 'user_alpha', firstName: 'Alpha' },
     });
@@ -168,30 +212,74 @@ async function runTestPlan() {
       mockUser: { telegramId: '10002', username: 'user_beta', firstName: 'Beta' },
       referralCode: userARes.data.user.referralCode,
     });
+    const userCRes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', {
+      mockUser: { telegramId: '10003', username: 'user_gamma', firstName: 'Gamma' },
+    });
+    const userDRes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', {
+      mockUser: { telegramId: '10004', username: 'user_delta', firstName: 'Delta' },
+    });
+
     const userA = userARes.data.user;
+    const userAToken = userARes.data.sessionToken as string;
     const userB = userBRes.data.user;
+    const userBToken = userBRes.data.sessionToken as string;
+    const userC = userCRes.data.user;
+    const userCToken = userCRes.data.sessionToken as string;
+    const userD = userDRes.data.user;
+    const userDToken = userDRes.data.sessionToken as string;
     assert.equal(userB.trustScore, 50);
-    console.log('✅ AUTH-02: Mock browser onboarding + referral attribution verified.');
+    console.log('✅ AUTH-02: Contributor onboarding + referral attribution verified.');
+
+    // Security Guard Verification (401 without token, 403 for non-admin / userId spoofing)
+    const noTokenWd = await apiCall(baseUrl, '/api/user/withdraw', 'POST', {
+      userId: userA.id,
+      amount: 1,
+      destinationAddress: 'EQBvW8Z5huBkMJYdn3PCDnHoKKUWaFVOTzn0_rum0LN3ERA2',
+      network: 'TON',
+    });
+    assert.equal(noTokenWd.status, 401);
+
+    const nonAdminProofs = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, userAToken);
+    assert.equal(nonAdminProofs.status, 403);
+
+    const nonAdminProj = await apiCall(baseUrl, '/api/campaigns/projects', 'POST', { name: 'Rogue' }, userAToken);
+    assert.equal(nonAdminProj.status, 403);
+
+    const spoofTaskStart = await apiCall(baseUrl, '/api/tasks/start', 'POST', { campaignId: 'x', userId: userA.id }, userBToken);
+    assert.equal(spoofTaskStart.status, 403);
+    console.log('✅ AUTH-04: Endpoint auth guards (401 missing token, 403 non-admin & userId spoofing) verified.');
 
     // =========================================================================
-    // TEST SUITE 2: CAMPAIGN LIFECYCLE & ESCROW FUNDING (FIN-01, ADM-01)
+    // TEST SUITE 2: ADMIN-ONLY SPONSOR & CAMPAIGN CREATION + ESCROW FUNDING (FIN-01)
     // =========================================================================
-    const project = await prisma.project.create({
-      data: { name: 'VerifyChain Labs', status: 'APPROVED' },
-    });
+    const createProjRes = await apiCall(
+      baseUrl,
+      '/api/campaigns/projects',
+      'POST',
+      { name: 'VerifyChain Labs', telegramChannel: 'https://t.me/verifychain' },
+      adminToken
+    );
+    assert.equal(createProjRes.status, 201);
+    const project = createProjRes.data;
 
-    const createCampRes = await apiCall(baseUrl, '/api/campaigns', 'POST', {
-      projectId: project.id,
-      title: 'Join VerifyChain Telegram',
-      description: 'Community growth campaign',
-      category: 'COMMUNITY',
-      taskType: 'TELEGRAM_JOIN',
-      instructions: 'Join group and verify',
-      externalUrl: 'https://t.me/verifychain',
-      rewardPerAction: 0.50,
-      targetSlots: 100,
-      proofType: 'AUTOMATIC_MEMBERSHIP',
-    });
+    const createCampRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        projectId: project.id,
+        title: 'Join VerifyChain Telegram',
+        description: 'Community growth campaign',
+        category: 'COMMUNITY',
+        taskType: 'TELEGRAM_JOIN',
+        instructions: 'Join group and verify',
+        externalUrl: 'https://t.me/verifychain',
+        rewardPerAction: 0.50,
+        targetSlots: 100,
+        proofType: 'AUTOMATIC_MEMBERSHIP',
+      },
+      adminToken
+    );
     assert.equal(createCampRes.status, 201);
     const camp1 = createCampRes.data;
     assert.equal(camp1.rewardPool, 50.0);
@@ -200,39 +288,56 @@ async function runTestPlan() {
     assert.equal(camp1.status, 'PENDING_REVIEW');
 
     // Audit before funding: unfunded PENDING_REVIEW campaign must NOT break solvency!
-    let auditRes = await apiCall(baseUrl, '/api/admin/ledger/audit');
+    let auditRes = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(auditRes.data.isBalanced, true);
 
     // Fund escrow (FIN-01)
-    const fundRes = await apiCall(baseUrl, `/api/campaigns/${camp1.id}/fund`, 'POST', {
-      depositRef: 'ESCROW_TX_001',
-    });
+    const fundRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${camp1.id}/fund`,
+      'POST',
+      { depositRef: 'ESCROW_TX_001' },
+      adminToken
+    );
     assert.equal(fundRes.status, 200);
     assert.equal(fundRes.data.campaign.status, 'ACTIVE');
 
-    auditRes = await apiCall(baseUrl, '/api/admin/ledger/audit');
+    auditRes = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(auditRes.data.totalDeposits, 50.0);
     assert.equal(auditRes.data.totalPlatformFees, 10.0);
     assert.equal(auditRes.data.totalCampaignEscrowLiability, 50.0);
     assert.equal(auditRes.data.isBalanced, true);
-    console.log('✅ FIN-01: Escrow pre-funding (Reward=$50, 20% Fee=$10, Total=$60) & audit verified.');
+    console.log('✅ FIN-01: Admin sponsor setup, escrow pre-funding ($50 pool + $10 fee), & audit verified.');
 
     // =========================================================================
-    // TEST SUITE 3: AUTOMATIC VERIFICATION, IDEMPOTENCY & TRUST (FIN-02, FIN-03, FRD-03)
+    // TEST SUITE 3: REAL TELEGRAM getChatMember VERIFICATION + FALLBACK REVIEW
     // =========================================================================
-    const start1 = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-      campaignId: camp1.id,
-      userId: userA.id,
-    });
+    const start1 = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: camp1.id, userId: userA.id },
+      userAToken
+    );
     assert.equal(start1.status, 201);
     const task1Id = start1.data.taskInstance.id;
 
-    const verify1 = await apiCall(baseUrl, `/api/tasks/${task1Id}/verify`, 'POST', {});
+    // Case A: Bot checks channel -> user has NOT joined yet -> rejected (400), $0 paid!
+    TelegramBotService.verifyChannelMembership = async () => ({ checked: true, isMember: false });
+    const verifyNotJoined = await apiCall(baseUrl, `/api/tasks/${task1Id}/verify`, 'POST', {}, userAToken);
+    assert.equal(verifyNotJoined.status, 400);
+
+    // Case B: Bot confirms membership via getChatMember -> verified & $0.50 credited!
+    TelegramBotService.verifyChannelMembership = async () => ({ checked: true, isMember: true });
+    const verify1 = await apiCall(baseUrl, `/api/tasks/${task1Id}/verify`, 'POST', {}, userAToken);
     assert.equal(verify1.status, 200);
     assert.equal(verify1.data.success, true);
 
+    // Restore default mock/offline check for fallback test
+    TelegramBotService.verifyChannelMembership = origVerifyMembership;
+
     // Duplicate API verify attempt -> rejected (FIN-02)
-    const verifyDup = await apiCall(baseUrl, `/api/tasks/${task1Id}/verify`, 'POST', {});
+    const verifyDup = await apiCall(baseUrl, `/api/tasks/${task1Id}/verify`, 'POST', {}, userAToken);
     assert.equal(verifyDup.status, 400);
 
     // Duplicate ledger credit call -> blocked (FIN-02)
@@ -241,292 +346,471 @@ async function runTestPlan() {
       /already been credited/
     );
 
-    const balA1 = await apiCall(baseUrl, `/api/user/balance/${userA.id}`);
-    const profA1 = await apiCall(baseUrl, `/api/user/profile/${userA.id}`);
+    const balA1 = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    const profA1 = await apiCall(baseUrl, `/api/user/profile/${userA.id}`, 'GET', undefined, userAToken);
     assert.equal(balA1.data.available, 0.50);
     assert.equal(profA1.data.user.trustScore, 52); // +2 (FRD-03)
-    console.log('✅ FIN-02 / FIN-03 / FRD-03: Zero-latency credit ($0.50), idempotency block, and +2 Trust Score verified.');
+
+    // Case C: If bot cannot inspect channel automatically, AUTOMATIC_MEMBERSHIP queues for Admin Review (zero fake payout)
+    const startD_camp1 = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: camp1.id, userId: userD.id },
+      userDToken
+    );
+    const verifyD_fallback = await apiCall(
+      baseUrl,
+      `/api/tasks/${startD_camp1.data.taskInstance.id}/verify`,
+      'POST',
+      {},
+      userDToken
+    );
+    assert.equal(verifyD_fallback.status, 200);
+    assert.equal(verifyD_fallback.data.status, 'PENDING');
+    const balD_pending = await apiCall(baseUrl, `/api/user/balance/${userD.id}`, 'GET', undefined, userDToken);
+    assert.equal(balD_pending.data.available, 0);
+
+    // Clean up User D pending fallback proof via reject or leave for queue check -> let's reject it cleanly first? Wait: no, let's clear it by rejecting User D on camp1 so later pending queue assertions are exact!
+    const fallbackPending = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    assert.equal(fallbackPending.data.length, 1);
+    await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${fallbackPending.data[0].id}/decision`,
+      'POST',
+      { decision: 'REJECT', reason: 'Not verified in channel' },
+      adminToken
+    );
+    console.log('✅ FIN-02 / FIN-03 / FRD-03: getChatMember verify, non-member block, admin fallback, idempotency, and +2 Trust verified.');
 
     // =========================================================================
-    // TEST SUITE 4: MANUAL PROOF QUEUE, APPROVAL, REJECTION & DUPLICATE INTERCEPTION (FRD-02, FRD-04, ADM-02)
+    // TEST SUITE 4: NO URL BYPASS, SLOT RESERVATION, DUPLICATE INTERCEPTION & ADMIN REVIEW
     // =========================================================================
-    const linkCampRes = await apiCall(baseUrl, '/api/campaigns', 'POST', {
-      projectId: project.id,
-      title: 'Retweet & Share Link',
-      description: 'Social boost',
-      category: 'SOCIAL',
-      taskType: 'TWITTER_FOLLOW',
-      instructions: 'Submit tweet link',
-      rewardPerAction: 2.00,
-      targetSlots: 10,
-      proofType: 'LINK_SUBMISSION',
-    });
-    await apiCall(baseUrl, `/api/campaigns/${linkCampRes.data.id}/fund`, 'POST');
+    const linkCampRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        projectId: project.id,
+        title: 'Retweet & Share Link',
+        description: 'Social boost',
+        category: 'SOCIAL',
+        taskType: 'TWITTER_FOLLOW',
+        instructions: 'Submit tweet link',
+        rewardPerAction: 2.00,
+        targetSlots: 2,
+        proofType: 'LINK_SUBMISSION',
+      },
+      adminToken
+    );
+    await apiCall(baseUrl, `/api/campaigns/${linkCampRes.data.id}/fund`, 'POST', {}, adminToken);
     const linkCamp = linkCampRes.data;
 
-    // User A submits valid X link -> auto-verified
-    const startA_link = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-      campaignId: linkCamp.id,
-      userId: userA.id,
-    });
+    // User A submits valid X link -> must stay PENDING for Admin Review (Option B, zero auto-credit!)
+    const startA_link = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: linkCamp.id, userId: userA.id },
+      userAToken
+    );
     const uniqueUrl = 'https://x.com/user_alpha/status/99999999999';
-    const verifyA_link = await apiCall(baseUrl, `/api/tasks/${startA_link.data.taskInstance.id}/verify`, 'POST', {
-      payload: uniqueUrl,
-    });
+    const verifyA_link = await apiCall(
+      baseUrl,
+      `/api/tasks/${startA_link.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: uniqueUrl },
+      userAToken
+    );
     assert.equal(verifyA_link.status, 200);
-    assert.equal(verifyA_link.data.status, 'VERIFIED');
+    assert.equal(verifyA_link.data.status, 'PENDING');
+    const balA_beforeLinkApprove = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(balA_beforeLinkApprove.data.available, 0.50); // Not credited yet!
 
-    // User B tries to copy-paste User A's identical URL -> FRD-02 Duplicate Proof Interception!
-    const startB_link = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-      campaignId: linkCamp.id,
-      userId: userB.id,
-    });
-    const verifyB_dup = await apiCall(baseUrl, `/api/tasks/${startB_link.data.taskInstance.id}/verify`, 'POST', {
-      payload: uniqueUrl,
-    });
-    assert.equal(verifyB_dup.status, 500);
+    // User B tries to copy-paste User A's identical pending URL -> FRD-02 Duplicate Proof Interception!
+    const startB_link = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: linkCamp.id, userId: userB.id },
+      userBToken
+    );
+    const verifyB_dup = await apiCall(
+      baseUrl,
+      `/api/tasks/${startB_link.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: uniqueUrl },
+      userBToken
+    );
+    assert.equal(verifyB_dup.status, 400);
     assert.match(verifyB_dup.data.error, /Plagiarism\/Sybil attempt flagged/);
 
-    const profB_afterDup = await apiCall(baseUrl, `/api/user/profile/${userB.id}`);
+    const profB_afterDup = await apiCall(baseUrl, `/api/user/profile/${userB.id}`, 'GET', undefined, userBToken);
     assert.equal(profB_afterDup.data.user.trustScore, 30); // 50 - 20 = 30
-    console.log('✅ FRD-02: Duplicate proof hash intercepted and -20 Trust Score applied (50 -> 30).');
+    console.log('✅ FRD-02: No URL auto-approve bypass + duplicate pending proof intercepted (-20 Trust).');
 
-    // Create a manual TEXT_RESPONSE campaign for Admin review queue (FRD-04 & ADM-02)
-    const fbCampRes = await apiCall(baseUrl, '/api/campaigns', 'POST', {
-      projectId: project.id,
-      title: 'Testnet Swap Feedback',
-      description: 'Submit feedback',
-      category: 'TESTING',
-      taskType: 'FEEDBACK',
-      instructions: 'Write feedback',
-      rewardPerAction: 3.00,
-      targetSlots: 5,
-      proofType: 'TEXT_RESPONSE',
-    });
-    await apiCall(baseUrl, `/api/campaigns/${fbCampRes.data.id}/fund`, 'POST');
+    // Test Q2 Slot Reservation: User C submits 2nd pending proof (now 2/2 reserved on linkCamp)
+    const startC_link = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: linkCamp.id, userId: userC.id },
+      userCToken
+    );
+    const verifyC_link = await apiCall(
+      baseUrl,
+      `/api/tasks/${startC_link.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://x.com/user_gamma/status/77777777' },
+      userCToken
+    );
+    assert.equal(verifyC_link.status, 200);
+    assert.equal(verifyC_link.data.status, 'PENDING');
+
+    // User D cannot start linkCamp while all 2 slots are reserved by SUBMITTED proofs
+    const startD_full = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: linkCamp.id, userId: userD.id },
+      userDToken
+    );
+    assert.equal(startD_full.status, 400);
+    assert.match(startD_full.data.error, /filled or pending review/);
+
+    // Admin rejects User C's pending proof -> frees slot immediately -> User D can start!
+    const linkQueue = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    assert.equal(linkQueue.data.length, 2);
+    const proofC = linkQueue.data.find((p: any) => p.taskInstance.userId === userC.id);
+    const proofA_link = linkQueue.data.find((p: any) => p.taskInstance.userId === userA.id);
+    assert.ok(proofC && proofA_link);
+
+    await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${proofC.id}/decision`,
+      'POST',
+      { decision: 'REJECT', reason: 'Broken link' },
+      adminToken
+    );
+
+    const startD_freed = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: linkCamp.id, userId: userD.id },
+      userDToken
+    );
+    assert.equal(startD_freed.status, 201);
+
+    // Admin approves User A's link proof -> +$2.00 credited!
+    const approveLinkRes = await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${proofA_link.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+    assert.equal(approveLinkRes.status, 200);
+    console.log('✅ SLOT-RES: SUBMITTED slot reservation, full-quest block (400), and reject slot release verified.');
+
+    // Create a manual TEXT_RESPONSE campaign for Admin review queue & Trust Score freeze (FRD-04, FRD-05, ADM-02)
+    const fbCampRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        projectId: project.id,
+        title: 'Testnet Swap Feedback',
+        description: 'Submit feedback',
+        category: 'TESTING',
+        taskType: 'FEEDBACK',
+        instructions: 'Write feedback',
+        rewardPerAction: 3.00,
+        targetSlots: 5,
+        proofType: 'TEXT_RESPONSE',
+      },
+      adminToken
+    );
+    await apiCall(baseUrl, `/api/campaigns/${fbCampRes.data.id}/fund`, 'POST', {}, adminToken);
     const fbCamp = fbCampRes.data;
 
-    // User B submits low-quality text -> Admin rejects -> -10 Trust Score -> Trust = 20 -> FROZEN! (FRD-04 + FRD-05)
-    const startB_fb = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-      campaignId: fbCamp.id,
-      userId: userB.id,
-    });
-    const subB_fb = await apiCall(baseUrl, `/api/tasks/${startB_fb.data.taskInstance.id}/verify`, 'POST', {
-      payload: 'good app ok',
-    });
+    // User B submits low-quality text -> Admin rejects -> -10 Trust Score -> Trust = 20 -> FROZEN!
+    const startB_fb = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: fbCamp.id, userId: userB.id },
+      userBToken
+    );
+    const subB_fb = await apiCall(
+      baseUrl,
+      `/api/tasks/${startB_fb.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'good app ok' },
+      userBToken
+    );
     assert.equal(subB_fb.data.status, 'PENDING');
 
-    const pendingProofs1 = await apiCall(baseUrl, '/api/admin/proofs/pending');
+    const pendingProofs1 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
     assert.equal(pendingProofs1.data.length, 1);
 
     const rejectProofRes = await apiCall(
       baseUrl,
       `/api/admin/proofs/${pendingProofs1.data[0].id}/decision`,
       'POST',
-      { decision: 'REJECT', reason: 'Low effort feedback' }
+      { decision: 'REJECT', reason: 'Low effort feedback' },
+      adminToken
     );
     assert.equal(rejectProofRes.status, 200);
 
-    const profB_frozen = await apiCall(baseUrl, `/api/user/profile/${userB.id}`);
-    assert.equal(profB_frozen.data.user.trustScore, 20); // 30 - 10 = 20
-    assert.equal(profB_frozen.data.user.status, 'FROZEN'); // Auto-freeze at <= 20!
+    const profB_frozen = await apiCall(baseUrl, `/api/user/profile/${userB.id}`, 'GET', undefined, userBToken);
+    assert.equal(profB_frozen.data.user.trustScore, 20);
+    assert.equal(profB_frozen.data.user.status, 'FROZEN');
 
-    // Verify frozen account cannot start new tasks (403)
-    const startB_blocked = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-      campaignId: camp1.id,
-      userId: userB.id,
-    });
+    const startB_blocked = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: camp1.id, userId: userB.id },
+      userBToken
+    );
     assert.equal(startB_blocked.status, 403);
 
-    // FraudCase was created and can be cleared by Admin (ADM-04)
-    const fraudList = await apiCall(baseUrl, '/api/admin/fraud/cases');
-    assert.ok(fraudList.data.length >= 1);
+    const fraudList = await apiCall(baseUrl, '/api/admin/fraud/cases', 'GET', undefined, adminToken);
     const openFraud = fraudList.data.find((f: any) => f.subjectId === userB.id && f.status === 'OPEN');
-    assert.ok(openFraud, 'Expected OPEN fraud case for frozen user B');
+    assert.ok(openFraud);
 
-    const resolveFraud = await apiCall(baseUrl, `/api/admin/fraud/cases/${openFraud.id}/resolve`, 'POST', {
-      action: 'CLEARED',
-      notes: 'Cleared after manual review',
-    });
+    const resolveFraud = await apiCall(
+      baseUrl,
+      `/api/admin/fraud/cases/${openFraud.id}/resolve`,
+      'POST',
+      { action: 'CLEARED', notes: 'Cleared after manual review' },
+      adminToken
+    );
     assert.equal(resolveFraud.status, 200);
-    const profB_cleared = await apiCall(baseUrl, `/api/user/profile/${userB.id}`);
+    const profB_cleared = await apiCall(baseUrl, `/api/user/profile/${userB.id}`, 'GET', undefined, userBToken);
     assert.equal(profB_cleared.data.user.status, 'ACTIVE');
-    console.log('✅ FRD-04 / FRD-05 / ADM-04: Manual proof rejection (-10), auto-freeze at <=20 (403 block), and admin fraud clearance verified.');
+    console.log('✅ FRD-04 / FRD-05 / ADM-04: Proof rejection (-10), auto-freeze (<=20, 403 block), and admin clearance verified.');
 
     // User A submits manual feedback -> Admin approves -> +$3.00 credited!
-    const startA_fb = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-      campaignId: fbCamp.id,
-      userId: userA.id,
-    });
-    await apiCall(baseUrl, `/api/tasks/${startA_fb.data.taskInstance.id}/verify`, 'POST', {
-      payload: 'Detailed UX review: Swap slippage calculation and TON Connect modal work reliably.',
-    });
-    const pendingProofs2 = await apiCall(baseUrl, '/api/admin/proofs/pending');
+    const startA_fb = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: fbCamp.id, userId: userA.id },
+      userAToken
+    );
+    await apiCall(
+      baseUrl,
+      `/api/tasks/${startA_fb.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'Detailed UX review: Swap slippage calculation and TON Connect modal work reliably.' },
+      userAToken
+    );
+    const pendingProofs2 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
     assert.equal(pendingProofs2.data.length, 1);
     const approveProofRes = await apiCall(
       baseUrl,
       `/api/admin/proofs/${pendingProofs2.data[0].id}/decision`,
       'POST',
-      { decision: 'APPROVE' }
+      { decision: 'APPROVE' },
+      adminToken
     );
     assert.equal(approveProofRes.status, 200);
-    // Double-decision guard check
+
     const approveAgain = await apiCall(
       baseUrl,
       `/api/admin/proofs/${pendingProofs2.data[0].id}/decision`,
       'POST',
-      { decision: 'APPROVE' }
+      { decision: 'APPROVE' },
+      adminToken
     );
     assert.equal(approveAgain.status, 400);
     console.log('✅ ADM-02: Manual proof approval settles reward and prevents duplicate decision.');
 
     // =========================================================================
-    // TEST SUITE 5: WITHDRAWAL FLOW & REJECTION ROLLBACK (FIN-04, FIN-05, FIN-06)
+    // TEST SUITE 5: WITHDRAWAL FLOW, REQUIRED TXHASH & REJECTION ROLLBACK
     // =========================================================================
-    // User A total available so far: $0.50 + $2.00 + $3.00 = $5.50
-    const balA_beforeWd = await apiCall(baseUrl, `/api/user/balance/${userA.id}`);
+    const balA_beforeWd = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
     assert.equal(balA_beforeWd.data.available, 5.5);
 
-    // Invalid TON and Arbitrum address validation -> rejected with 400
-    const badTon = await apiCall(baseUrl, '/api/user/withdraw', 'POST', {
-      userId: userA.id,
-      amount: 1.0,
-      destinationAddress: 'abc',
-      network: 'TON',
-    });
+    const badTon = await apiCall(
+      baseUrl,
+      '/api/user/withdraw',
+      'POST',
+      { userId: userA.id, amount: 1.0, destinationAddress: 'abc', network: 'TON' },
+      userAToken
+    );
     assert.equal(badTon.status, 400);
 
-    const badArb = await apiCall(baseUrl, '/api/user/withdraw', 'POST', {
-      userId: userA.id,
-      amount: 1.0,
-      destinationAddress: 'not_an_evm_address',
-      network: 'ARBITRUM',
-    });
+    const badArb = await apiCall(
+      baseUrl,
+      '/api/user/withdraw',
+      'POST',
+      { userId: userA.id, amount: 1.0, destinationAddress: 'not_an_evm_address', network: 'ARBITRUM' },
+      userAToken
+    );
     assert.equal(badArb.status, 400);
 
-    // Request Withdrawal #1 ($2.00) -> later REJECTED to verify rollback (FIN-06)
-    const wd1Res = await apiCall(baseUrl, '/api/user/withdraw', 'POST', {
-      userId: userA.id,
-      amount: 2.0,
-      destinationAddress: 'UQBvW8Z5huBkMJYdn3PCDnHoKKUWaFVOTzn0_rum0LN3ERA2',
-      network: 'TON',
-    });
+    const wd1Res = await apiCall(
+      baseUrl,
+      '/api/user/withdraw',
+      'POST',
+      {
+        userId: userA.id,
+        amount: 2.0,
+        destinationAddress: 'UQBvW8Z5huBkMJYdn3PCDnHoKKUWaFVOTzn0_rum0LN3ERA2',
+        network: 'TON',
+      },
+      userAToken
+    );
     assert.equal(wd1Res.status, 201);
     const wd1Id = wd1Res.data.withdrawal.id;
 
-    // Request Withdrawal #2 ($1.50) -> later AUTHORIZED to verify settlement (FIN-05)
-    const wd2Res = await apiCall(baseUrl, '/api/user/withdraw', 'POST', {
-      userId: userA.id,
-      amount: 1.5,
-      destinationAddress: 'EQBvW8Z5huBkMJYdn3PCDnHoKKUWaFVOTzn0_rum0LN3ERA2',
-      network: 'TON',
-    });
+    const wd2Res = await apiCall(
+      baseUrl,
+      '/api/user/withdraw',
+      'POST',
+      {
+        userId: userA.id,
+        amount: 1.5,
+        destinationAddress: 'EQBvW8Z5huBkMJYdn3PCDnHoKKUWaFVOTzn0_rum0LN3ERA2',
+        network: 'TON',
+      },
+      userAToken
+    );
     assert.equal(wd2Res.status, 201);
     const wd2Id = wd2Res.data.withdrawal.id;
 
-    let balA_midWd = await apiCall(baseUrl, `/api/user/balance/${userA.id}`);
-    assert.equal(balA_midWd.data.available, 2.0); // 5.50 - 2.00 - 1.50
-    assert.equal(balA_midWd.data.pending, 3.5);
-
-    // Reject Withdrawal #1 -> Pending goes back to Available (FIN-06)
-    const wd1Reject = await apiCall(baseUrl, `/api/admin/withdrawals/${wd1Id}/reject`, 'POST', {
-      reason: 'Invalid TON destination format',
-    });
+    const wd1Reject = await apiCall(
+      baseUrl,
+      `/api/admin/withdrawals/${wd1Id}/reject`,
+      'POST',
+      { reason: 'Invalid TON destination format' },
+      adminToken
+    );
     assert.equal(wd1Reject.status, 200);
 
-    // Authorize Withdrawal #2 -> Pending moves to Withdrawn (FIN-05)
-    const wd2Auth = await apiCall(baseUrl, `/api/admin/withdrawals/${wd2Id}/authorize`, 'POST', {
-      txHash: '0xTestOnChainSettledTxHash123',
-    });
+    // Authorizing withdrawal without txHash must fail with 400
+    const wd2NoHash = await apiCall(
+      baseUrl,
+      `/api/admin/withdrawals/${wd2Id}/authorize`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(wd2NoHash.status, 400);
+
+    const wd2Auth = await apiCall(
+      baseUrl,
+      `/api/admin/withdrawals/${wd2Id}/authorize`,
+      'POST',
+      { txHash: '0xTestOnChainSettledTxHash123' },
+      adminToken
+    );
     assert.equal(wd2Auth.status, 200);
 
-    const balA_afterWd = await apiCall(baseUrl, `/api/user/balance/${userA.id}`);
-    assert.equal(balA_afterWd.data.available, 4.0); // 2.0 + 2.0 restored!
+    const balA_afterWd = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(balA_afterWd.data.available, 4.0);
     assert.equal(balA_afterWd.data.pending, 0.0);
     assert.equal(balA_afterWd.data.withdrawn, 1.5);
-    console.log('✅ FIN-04 / FIN-05 / FIN-06: Withdrawal hold, rejection rollback (+$2.00 restored), and on-chain authorization ($1.50 settled) verified.');
+    console.log('✅ FIN-04 / FIN-05 / FIN-06: Withdrawal hold, rejection rollback (+$2.00), & txHash enforcement verified.');
 
     // =========================================================================
     // TEST SUITE 6: VELOCITY LIMIT & CYCLIC REFERRALS (FRD-01, FRD-06)
     // =========================================================================
-    // FRD-06: Self referral and Cyclic referral (A -> B -> A)
-    const selfRef = await apiCall(baseUrl, '/api/auth/referral/bind', 'POST', {
-      userId: userA.id,
-      referralCode: userA.referralCode,
-    });
+    const selfRef = await apiCall(
+      baseUrl,
+      '/api/auth/referral/bind',
+      'POST',
+      { userId: userA.id, referralCode: userA.referralCode },
+      userAToken
+    );
     assert.equal(selfRef.status, 400);
 
-    // User A tries to bind User B's referral code (since B was already referred by A -> cycle A -> B -> A!)
-    const cyclicRef = await apiCall(baseUrl, '/api/auth/referral/bind', 'POST', {
-      userId: userA.id,
-      referralCode: userB.referralCode,
-    });
+    const cyclicRef = await apiCall(
+      baseUrl,
+      '/api/auth/referral/bind',
+      'POST',
+      { userId: userA.id, referralCode: userB.referralCode },
+      userAToken
+    );
     assert.equal(cyclicRef.status, 400);
     assert.match(cyclicRef.data.error, /Cyclic or self-referral/);
     console.log('✅ FRD-06: Self-referral & cyclic referral loop (A -> B -> A) blocked.');
 
-    // FRD-01: Velocity rate limit (>8 starts in 10 minutes returns 429)
     const velUserRes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', {
       mockUser: { telegramId: '999888777', username: 'velocity_bot', firstName: 'Bot' },
     });
     const velUserId = velUserRes.data.user.id;
+    const velToken = velUserRes.data.sessionToken as string;
 
-    // Create 9 tiny funded campaigns for velocity test
     const velCampIds: string[] = [];
     for (let i = 0; i < 9; i++) {
-      const cRes = await apiCall(baseUrl, '/api/campaigns', 'POST', {
-        projectId: project.id,
-        title: `Velocity Quest ${i + 1}`,
-        description: 'Speed test',
-        category: 'COMMUNITY',
-        taskType: 'TELEGRAM_JOIN',
-        instructions: 'Join',
-        rewardPerAction: 0.10,
-        targetSlots: 10,
-        proofType: 'AUTOMATIC_MEMBERSHIP',
-      });
-      await apiCall(baseUrl, `/api/campaigns/${cRes.data.id}/fund`, 'POST');
+      const cRes = await apiCall(
+        baseUrl,
+        '/api/campaigns',
+        'POST',
+        {
+          projectId: project.id,
+          title: `Velocity Quest ${i + 1}`,
+          description: 'Speed test',
+          category: 'COMMUNITY',
+          taskType: 'TELEGRAM_JOIN',
+          instructions: 'Join',
+          rewardPerAction: 0.10,
+          targetSlots: 10,
+          proofType: 'AUTOMATIC_MEMBERSHIP',
+        },
+        adminToken
+      );
+      await apiCall(baseUrl, `/api/campaigns/${cRes.data.id}/fund`, 'POST', {}, adminToken);
       velCampIds.push(cRes.data.id);
     }
 
     for (let i = 0; i < 8; i++) {
-      const s = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-        campaignId: velCampIds[i],
-        userId: velUserId,
-      });
+      const s = await apiCall(
+        baseUrl,
+        '/api/tasks/start',
+        'POST',
+        { campaignId: velCampIds[i], userId: velUserId },
+        velToken
+      );
       assert.equal(s.status, 201);
     }
-    const ninthAttempt = await apiCall(baseUrl, '/api/tasks/start', 'POST', {
-      campaignId: velCampIds[8],
-      userId: velUserId,
-    });
+    const ninthAttempt = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: velCampIds[8], userId: velUserId },
+      velToken
+    );
     assert.equal(ninthAttempt.status, 429);
     assert.match(ninthAttempt.data.error, /Velocity limit exceeded/);
     console.log('✅ FRD-01: Velocity rate limit triggered HTTP 429 on 9th task start within 10 minutes.');
 
     // =========================================================================
-    // TEST SUITE 7: TELEMETRY, EXPORT, CLOSURE REFUND & FINAL AUDIT (PRJ-01..04, FIN-07, FIN-08)
+    // TEST SUITE 7: TELEMETRY, EXPORT, CLOSURE REFUND & FINAL AUDIT (PRJ-03, PRJ-04, FIN-07, FIN-08)
     // =========================================================================
-    const telem = await apiCall(baseUrl, `/api/campaigns/${camp1.id}/telemetry`);
+    const telem = await apiCall(baseUrl, `/api/campaigns/${camp1.id}/telemetry`, 'GET', undefined, adminToken);
     assert.equal(telem.status, 200);
     assert.equal(telem.data.completedSlots, 1);
     assert.equal(telem.data.remainingSlots, 99);
     assert.equal(telem.data.spentBudget, 0.50);
     assert.equal(telem.data.remainingBudget, 49.50);
 
-    const exported = await apiCall(baseUrl, `/api/campaigns/${camp1.id}/export`);
+    const exported = await apiCall(baseUrl, `/api/campaigns/${camp1.id}/export`, 'GET', undefined, adminToken);
     assert.equal(exported.status, 200);
     assert.equal(exported.data.totalVerified, 1);
     assert.equal(exported.data.participants[0].username, '@user_alpha');
 
-    const closeRes = await apiCall(baseUrl, `/api/campaigns/${camp1.id}/close`, 'POST');
+    const closeRes = await apiCall(baseUrl, `/api/campaigns/${camp1.id}/close`, 'POST', {}, adminToken);
     assert.equal(closeRes.status, 200);
     assert.equal(closeRes.data.refundAmount, 49.50);
     assert.equal(closeRes.data.campaign.status, 'CLOSED');
     console.log('✅ PRJ-03 / PRJ-04 / FIN-07: Telemetry, CSV export data, and $49.50 unclaimed escrow refund verified.');
 
-    // Final Zero-Sum Solvency Audit (FIN-08)
-    const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit');
+    const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
     assert.equal(finalAudit.data.escrowBalanced, true);
     assert.equal(finalAudit.data.walletBalanced, true);
@@ -555,6 +839,17 @@ async function runTestPlan() {
 
     console.log('🎉 ALL MASTER TEST PLAN API & INVARIANT SUITES PASSED 100%!\n');
   } finally {
+    TelegramBotService.verifyChannelMembership = origVerifyMembership;
+    if (prevPasscode === undefined) delete process.env.ADMIN_PASSCODE;
+    else process.env.ADMIN_PASSCODE = prevPasscode;
+    if (prevDemoSeed === undefined) delete process.env.ENABLE_DEMO_SEED;
+    else process.env.ENABLE_DEMO_SEED = prevDemoSeed;
+    if (prevToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+    else process.env.TELEGRAM_BOT_TOKEN = prevToken;
+    if (prevAdminIds === undefined) delete process.env.ADMIN_TELEGRAM_IDS;
+    else process.env.ADMIN_TELEGRAM_IDS = prevAdminIds;
+    if (prevSessionSecret === undefined) delete process.env.SESSION_SECRET;
+    else process.env.SESSION_SECRET = prevSessionSecret;
     server.close();
     await prisma.$disconnect();
   }

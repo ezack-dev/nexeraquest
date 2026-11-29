@@ -177,8 +177,9 @@ export const DiscoverTab: React.FC = () => {
       ) : (
         <div className="space-y-2.5">
           {campaigns.map((camp) => {
-            const fillPct = Math.min(100, (camp.completedSlots / camp.targetSlots) * 100);
-            const slotsLeft = Math.max(0, camp.targetSlots - camp.completedSlots);
+            const usedSlots = Math.max(camp.completedSlots, camp.reservedSlots ?? camp.completedSlots);
+            const fillPct = Math.min(100, (usedSlots / camp.targetSlots) * 100);
+            const slotsLeft = Math.max(0, camp.targetSlots - usedSlots);
             const sponsor = getSponsorStyle(camp.project?.name);
             const CategoryIcon = getCategoryIcon(camp.category);
             const existingTask = userTaskByCampaign.get(camp.id);
@@ -239,6 +240,10 @@ export const DiscoverTab: React.FC = () => {
                       <span className="inline-flex items-center gap-1 text-amber-400 font-medium">
                         <Clock className="w-3.5 h-3.5 shrink-0" />
                         <span>In Progress</span>
+                      </span>
+                    ) : slotsLeft === 0 && (camp.pendingReviewSlots || 0) > 0 ? (
+                      <span className="text-zinc-400 tabular-nums">
+                        0 spots left · {camp.pendingReviewSlots} pending review
                       </span>
                     ) : (
                       <span className="text-zinc-400 tabular-nums">{slotsLeft} spots left</span>

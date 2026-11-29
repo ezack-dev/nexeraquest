@@ -22,7 +22,13 @@ services:
       - key: SESSION_SECRET
         generateValue: true
       - key: ENABLE_DEMO_AUTH
-        value: "true"
+        value: "false"
+      - key: ENABLE_DEMO_SEED
+        value: "false"
+      - key: ADMIN_TELEGRAM_IDS
+        value: "7314935431,6345453567,8085339222"
+      - key: ADMIN_PASSCODE
+        sync: false
       - key: TELEGRAM_BOT_TOKEN
         sync: false
       - key: TELEGRAM_BOT_USERNAME

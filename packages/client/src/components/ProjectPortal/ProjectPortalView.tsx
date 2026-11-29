@@ -20,6 +20,11 @@ export const ProjectPortalView: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ALL');
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+  const [showSponsorModal, setShowSponsorModal] = useState<boolean>(false);
+  const [sponsorName, setSponsorName] = useState<string>('');
+  const [sponsorTelegram, setSponsorTelegram] = useState<string>('');
+  const [sponsorWebsite, setSponsorWebsite] = useState<string>('');
+  const [creatingSponsor, setCreatingSponsor] = useState<boolean>(false);
   const [exportCampaign, setExportCampaign] = useState<Campaign | null>(null);
   const [confirmCloseTarget, setConfirmCloseTarget] = useState<Campaign | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -67,6 +72,30 @@ export const ProjectPortalView: React.FC = () => {
       setBanner({ type: 'error', text: err.message || 'Failed to close campaign' });
     } finally {
       setClosingId(null);
+    }
+  };
+
+  const handleCreateSponsor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sponsorName.trim()) return;
+    try {
+      setCreatingSponsor(true);
+      const created = await api.createProject({
+        name: sponsorName.trim(),
+        telegramChannel: sponsorTelegram.trim() || undefined,
+        website: sponsorWebsite.trim() || undefined,
+      });
+      setSelectedProject({ id: created.id, name: created.name });
+      setSponsorName('');
+      setSponsorTelegram('');
+      setSponsorWebsite('');
+      setShowSponsorModal(false);
+      setBanner({ type: 'success', text: `Sponsor "${created.name}" created. You can now launch campaigns.` });
+      await fetchCampaigns();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err.message || 'Failed to create sponsor' });
+    } finally {
+      setCreatingSponsor(false);
     }
   };
 
@@ -139,7 +168,21 @@ export const ProjectPortalView: React.FC = () => {
           )}
           <button
             type="button"
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => setShowSponsorModal(true)}
+            className="py-2.5 px-3.5 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 font-medium rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Sponsor</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (projects.length === 0) {
+                setShowSponsorModal(true);
+              } else {
+                setShowCreateModal(true);
+              }
+            }}
             className="py-2.5 px-4 bg-white hover:bg-zinc-200 text-zinc-950 font-semibold rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
           >
             <Plus className="w-4 h-4" />
@@ -254,6 +297,20 @@ export const ProjectPortalView: React.FC = () => {
 
         {loading ? (
           <div className="p-12 text-center text-[13px] text-zinc-500">Loading campaigns...</div>
+        ) : projects.length === 0 ? (
+          <div className="p-12 text-center space-y-3">
+            <p className="text-[13px] text-zinc-400">
+              No sponsor profiles registered yet. Add your first sponsor or partner project to publish quests.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowSponsorModal(true)}
+              className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add First Sponsor</span>
+            </button>
+          </div>
         ) : visibleCampaigns.length === 0 ? (
           <div className="p-12 text-center text-[13px] text-zinc-400">
             No campaigns found in this view.
@@ -461,13 +518,90 @@ export const ProjectPortalView: React.FC = () => {
         </div>
       )}
 
-      {showCreateModal && (
+      {showCreateModal && selectedProject.id && (
         <CreateCampaignModal
-          projectId={selectedProject.id || (campaigns[0]?.projectId ?? 'demo_proj')}
+          projectId={selectedProject.id}
           projectName={selectedProject.name}
           onClose={() => setShowCreateModal(false)}
           onCreated={() => fetchCampaigns()}
         />
+      )}
+
+      {showSponsorModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowSponsorModal(false);
+          }}
+        >
+          <form
+            onSubmit={handleCreateSponsor}
+            className="w-full max-w-md bg-[#13151B] border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          >
+            <div>
+              <h3 className="text-base font-semibold text-white">Add Sponsor / Project</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Register a brand or partner project so admins can publish quests under it.
+              </p>
+            </div>
+            <div>
+              <label htmlFor="sponsor-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Sponsor Name
+              </label>
+              <input
+                id="sponsor-name"
+                type="text"
+                required
+                placeholder="e.g. NexeraQuest or Partner DEX"
+                value={sponsorName}
+                onChange={(e) => setSponsorName(e.target.value)}
+                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+              />
+            </div>
+            <div>
+              <label htmlFor="sponsor-telegram" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Telegram Channel (Optional)
+              </label>
+              <input
+                id="sponsor-telegram"
+                type="text"
+                placeholder="https://t.me/your_channel"
+                value={sponsorTelegram}
+                onChange={(e) => setSponsorTelegram(e.target.value)}
+                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+              />
+            </div>
+            <div>
+              <label htmlFor="sponsor-website" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                Website (Optional)
+              </label>
+              <input
+                id="sponsor-website"
+                type="url"
+                placeholder="https://example.com"
+                value={sponsorWebsite}
+                onChange={(e) => setSponsorWebsite(e.target.value)}
+                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+              />
+            </div>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowSponsorModal(false)}
+                className="flex-1 py-2.5 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 rounded-xl text-xs font-medium min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingSponsor}
+                className="flex-1 py-2.5 bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 rounded-xl text-xs font-semibold min-h-[42px]"
+              >
+                {creatingSponsor ? 'Saving...' : 'Create Sponsor'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {exportCampaign && (

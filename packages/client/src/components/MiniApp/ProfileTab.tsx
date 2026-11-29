@@ -2,15 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../api.js';
 import { UserAvatar } from '../UserAvatar.js';
+import { SignInPromptCard } from '../SignInPromptCard.js';
 import { Shield, Award, Users, Copy, Check, TrendingUp } from 'lucide-react';
 
 export const ProfileTab: React.FC = () => {
-  const { user, authMode } = useAuth();
+  const { user, authMode, loading: authLoading } = useAuth();
   const [profileData, setProfileData] = useState<any>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setProfileData(null);
+      return;
+    }
     const fetchProfile = async () => {
       try {
         const data = await api.getUserProfile(user.id);
@@ -21,6 +25,15 @@ export const ProfileTab: React.FC = () => {
     };
     fetchProfile();
   }, [user]);
+
+  if (!authLoading && !user) {
+    return (
+      <SignInPromptCard
+        title="Sign in to View Profile"
+        description="Connect your Telegram account to view your Trust Score, referral link, and reputation history."
+      />
+    );
+  }
 
   const referralLink = `https://t.me/nexeraquest_bot?start=ref_${user?.referralCode || 'NQ123'}`;
 

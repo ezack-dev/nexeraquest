@@ -336,9 +336,14 @@ export async function seedAll({ reset = false }: { reset?: boolean } = {}) {
 }
 
 /**
- * Safely seeds initial demo projects & campaigns on first deploy when database is empty
+ * Safely seeds initial demo projects & campaigns ONLY when ENABLE_DEMO_SEED === 'true'
  */
 export async function ensureInitialSeed() {
+  if (process.env.ENABLE_DEMO_SEED !== 'true') {
+    console.log('ℹ️ Skipping starter demo seed (ENABLE_DEMO_SEED is not enabled).');
+    return;
+  }
+
   try {
     const projectCount = await prisma.project.count();
     if (projectCount === 0) {

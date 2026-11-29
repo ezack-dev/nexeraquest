@@ -2,8 +2,10 @@ import { Router, Request, Response } from 'express';
 import { prisma } from '../prisma.js';
 import { LedgerService } from '../services/ledgerService.js';
 import { TrustService } from '../services/trustService.js';
+import { requireAdmin } from '../middleware/authMiddleware.js';
 
 export const adminRouter = Router();
+adminRouter.use(requireAdmin);
 
 /**
  * GET /api/admin/overview
@@ -264,14 +266,20 @@ adminRouter.post('/withdrawals/:id/authorize', async (req: Request, res: Respons
       return;
     }
 
-    const generatedTx = txHash || `0x${Math.random().toString(16).substring(2, 10)}${Math.random().toString(16).substring(2, 10)}`;
+    const trimmedTxHash = typeof txHash === 'string' ? txHash.trim() : '';
+    if (trimmedTxHash.length < 6) {
+      res.status(400).json({
+        error: 'A valid blockchain transaction hash (min 6 characters) is required to confirm payout.',
+      });
+      return;
+    }
 
     // 1. Double-entry ledger settlement (Pending -> Withdrawn)
     await LedgerService.recordWithdrawalSettlement(
       withdrawal.userId,
       withdrawal.id,
       withdrawal.amount,
-      generatedTx
+      trimmedTxHash
     );
 
     // 2. Update status
@@ -279,15 +287,15 @@ adminRouter.post('/withdrawals/:id/authorize', async (req: Request, res: Respons
       where: { id },
       data: {
         status: 'COMPLETED',
-        txHash: generatedTx,
-        authorizedBy: authorizedBy || 'ADMIN',
+        txHash: trimmedTxHash,
+        authorizedBy: req.auth?.telegramId || authorizedBy || 'ADMIN',
         settledAt: new Date(),
       },
     });
 
     res.json({
       success: true,
-      message: `Withdrawal authorized and settled. Transaction Hash: ${generatedTx}`,
+      message: `Withdrawal authorized and settled. Transaction Hash: ${trimmedTxHash}`,
       withdrawal: updated,
     });
   } catch (error: any) {

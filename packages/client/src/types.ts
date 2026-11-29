@@ -8,6 +8,7 @@ export interface User {
   trustScore: number;
   status: 'ACTIVE' | 'FROZEN' | 'SUSPENDED';
   referralCode: string;
+  isAdmin?: boolean;
 }
 
 export interface Project {
@@ -38,6 +39,8 @@ export interface Campaign {
   proofType: 'AUTOMATIC_MEMBERSHIP' | 'LINK_SUBMISSION' | 'SCREENSHOT_UPLOAD' | 'TEXT_RESPONSE';
   status: 'DRAFT' | 'PENDING_REVIEW' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CLOSED' | 'REJECTED';
   rejectionReason?: string;
+  pendingReviewSlots?: number;
+  reservedSlots?: number;
   createdAt?: string;
 }
 

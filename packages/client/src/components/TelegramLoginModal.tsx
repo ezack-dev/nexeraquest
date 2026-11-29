@@ -1,15 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.js';
-import { X, ShieldCheck, AlertCircle, ExternalLink } from 'lucide-react';
+import { X, ShieldCheck, AlertCircle, ExternalLink, KeyRound } from 'lucide-react';
 
 interface TelegramLoginModalProps {
   onClose: () => void;
 }
 
 export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({ onClose }) => {
-  const { authConfig, loginWithTelegramWidget } = useAuth();
+  const { authConfig, loginWithTelegramWidget, loginWithAdminPasscode } = useAuth();
   const widgetContainerRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showAdminPasscode, setShowAdminPasscode] = useState<boolean>(false);
+  const [passcode, setPasscode] = useState<string>('');
+  const [submittingPasscode, setSubmittingPasscode] = useState<boolean>(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -53,6 +56,21 @@ export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({ onClose 
       container.innerHTML = '';
     };
   }, [authConfig.botUsername]);
+
+  const handlePasscodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passcode.trim()) return;
+    try {
+      setSubmittingPasscode(true);
+      setError(null);
+      await loginWithAdminPasscode(passcode);
+      onClose();
+    } catch (err: any) {
+      setError(err.message || 'Admin passcode authentication failed');
+    } finally {
+      setSubmittingPasscode(false);
+    }
+  };
 
   return (
     <div
@@ -108,8 +126,47 @@ export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({ onClose 
           <div className="p-4 bg-[#0E1015] border border-white/[0.07] rounded-xl space-y-1.5 text-[13px]">
             <p className="font-semibold text-zinc-200">Telegram Bot Not Connected</p>
             <p className="text-zinc-400 leading-relaxed">
-              This local preview is using sandbox accounts. Set <span className="font-mono text-zinc-300">TELEGRAM_BOT_TOKEN</span> on your host to enable real Telegram sign-in.
+              Set <span className="font-mono text-zinc-300">TELEGRAM_BOT_TOKEN</span> and <span className="font-mono text-zinc-300">TELEGRAM_BOT_USERNAME</span> on your host to enable Telegram login.
             </p>
+          </div>
+        )}
+
+        {authConfig.adminPasscodeEnabled && (
+          <div className="pt-2 border-t border-white/[0.07]">
+            {!showAdminPasscode ? (
+              <button
+                type="button"
+                onClick={() => setShowAdminPasscode(true)}
+                className="w-full py-2 text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center justify-center gap-1.5"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                <span>Admin Passcode Sign-In</span>
+              </button>
+            ) : (
+              <form onSubmit={handlePasscodeSubmit} className="space-y-2.5 pt-1">
+                <label htmlFor="admin-passcode-input" className="block text-xs font-medium text-zinc-300">
+                  Admin Operator Passcode
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="admin-passcode-input"
+                    type="password"
+                    required
+                    value={passcode}
+                    onChange={(e) => setPasscode(e.target.value)}
+                    placeholder="Enter admin passcode..."
+                    className="flex-1 min-w-0 bg-[#0E1015] border border-white/[0.08] rounded-xl px-3 py-2 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={submittingPasscode}
+                    className="px-3.5 py-2 bg-white hover:bg-zinc-200 text-zinc-950 rounded-xl text-xs font-semibold shrink-0 min-h-[38px]"
+                  >
+                    {submittingPasscode ? '...' : 'Unlock'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         )}
       </div>

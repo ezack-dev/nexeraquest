@@ -74,14 +74,15 @@ export class TrustService {
   }
 
   /**
-   * Checks for duplicate proof submissions across all users
+   * Checks for duplicate proof submissions across other users/tasks
    */
-  static async checkDuplicateProof(payload: string): Promise<boolean> {
+  static async checkDuplicateProof(payload: string, excludeTaskInstanceId?: string): Promise<boolean> {
     if (!payload || payload.trim().length < 5) return false;
     const existing = await prisma.proof.findFirst({
       where: {
         payload: payload.trim(),
-        status: 'VERIFIED',
+        status: { in: ['VERIFIED', 'PENDING'] },
+        ...(excludeTaskInstanceId ? { taskInstanceId: { not: excludeTaskInstanceId } } : {}),
       },
     });
     return !!existing;

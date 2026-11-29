@@ -12,14 +12,17 @@ interface QuestModalProps {
 }
 
 export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, onClose, onComplete }) => {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, setShowLoginModal } = useAuth();
   const [taskInstance, setTaskInstance] = useState<TaskInstance | null>(existingTask || null);
   const [loading, setLoading] = useState<boolean>(false);
   const [proofPayload, setProofPayload] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [successResult, setSuccessResult] = useState<string | null>(null);
   const [claimedLocally, setClaimedLocally] = useState<boolean>(false);
-  const [initialCompleted] = useState<number>(campaign.completedSlots);
+  const [reservedLocally, setReservedLocally] = useState<boolean>(false);
+  const [initialCompleted] = useState<number>(
+    Math.max(campaign.completedSlots, campaign.reservedSlots ?? campaign.completedSlots)
+  );
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -52,6 +55,9 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
       setSuccessResult(res.message);
       if (res.success || res.status === 'VERIFIED') {
         setClaimedLocally(true);
+        setReservedLocally(true);
+      } else if (res.status === 'PENDING') {
+        setReservedLocally(true);
       }
       await refreshUser();
       onComplete();
@@ -62,9 +68,10 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
     }
   };
 
-  const effectiveCompleted = claimedLocally
-    ? Math.max(campaign.completedSlots, initialCompleted + 1)
-    : campaign.completedSlots;
+  const baseUsed = Math.max(campaign.completedSlots, campaign.reservedSlots ?? campaign.completedSlots);
+  const effectiveCompleted = reservedLocally
+    ? Math.max(baseUsed, initialCompleted + 1)
+    : baseUsed;
   const slotsRemaining = Math.max(0, campaign.targetSlots - effectiveCompleted);
 
   const alreadyApproved = existingTask?.status === 'APPROVED' && !successResult;
@@ -206,7 +213,19 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
           {/* Active Execution Controls */}
           {!successResult && !alreadyApproved && !alreadySubmitted && (
             <div className="pt-1">
-              {!taskInstance ? (
+              {!user ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    setShowLoginModal(true);
+                  }}
+                  className="w-full py-3 px-4 bg-[#3390EC] hover:bg-[#2481CC] text-white font-semibold rounded-xl transition text-sm flex items-center justify-center gap-2 min-h-[46px]"
+                >
+                  <span>Sign in with Telegram to Start</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              ) : !taskInstance ? (
                 <button
                   type="button"
                   onClick={handleStartTask}
@@ -215,6 +234,8 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                 >
                   {loading ? (
                     <Clock className="w-4 h-4 animate-spin" />
+                  ) : slotsRemaining === 0 ? (
+                    <span>All Spots Reserved</span>
                   ) : (
                     <>
                       <span>Start Quest</span>
@@ -268,7 +289,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                         <ShieldCheck className="w-4 h-4" />
                         <span>
                           {campaign.proofType === 'AUTOMATIC_MEMBERSHIP'
-                            ? 'Verify & Claim Reward'
+                            ? 'Check & Verify'
                             : 'Submit Proof'}
                         </span>
                       </>
