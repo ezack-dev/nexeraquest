@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.js';
 import { TelegramLoginModal } from './TelegramLoginModal.js';
 import { UserAvatar } from './UserAvatar.js';
-import { Shield, User, Building2, ShieldAlert, Wallet, ChevronDown, Check, LogIn, LogOut } from 'lucide-react';
+import { Shield, User, Building2, ShieldAlert, Wallet, ChevronDown, Check, LogIn, LogOut, KeyRound } from 'lucide-react';
 
 interface NavbarProps {
   currentSurface: 'miniapp' | 'portal' | 'admin';
@@ -38,6 +38,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
     authConfig,
     showLoginModal,
     setShowLoginModal,
+    loginModalDefaultPasscode,
+    openLoginModal,
   } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -211,6 +213,21 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                         </button>
                       )}
 
+                      {!isAdmin && authConfig.adminPasscodeEnabled && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            openLoginModal({ focusPasscode: true });
+                          }}
+                          className="w-full text-left px-2.5 py-2 mb-1 rounded-lg text-xs hover:bg-white/[0.05] text-zinc-200 font-medium flex items-center gap-2"
+                        >
+                          <KeyRound className="w-3.5 h-3.5 text-[#3390EC] shrink-0" />
+                          <span>Admin Passcode Sign-In</span>
+                        </button>
+                      )}
+
                       {(authMode === 'telegram_widget' || authMode === 'admin_passcode') && (
                         <button
                           type="button"
@@ -340,7 +357,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
         </div>
       </header>
 
-      {showLoginModal && <TelegramLoginModal onClose={() => setShowLoginModal(false)} />}
+      {showLoginModal && (
+        <TelegramLoginModal
+          defaultShowPasscode={loginModalDefaultPasscode}
+          onClose={() => setShowLoginModal(false)}
+        />
+      )}
     </>
   );
 };

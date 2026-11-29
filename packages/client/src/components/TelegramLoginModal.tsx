@@ -1,18 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext.js';
+import { AdminPasscodeForm } from './AdminPasscodeForm.js';
 import { X, ShieldCheck, AlertCircle, ExternalLink, KeyRound } from 'lucide-react';
 
 interface TelegramLoginModalProps {
   onClose: () => void;
+  defaultShowPasscode?: boolean;
 }
 
-export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({ onClose }) => {
-  const { authConfig, loginWithTelegramWidget, loginWithAdminPasscode } = useAuth();
+export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({
+  onClose,
+  defaultShowPasscode = false,
+}) => {
+  const { authConfig, loginWithTelegramWidget } = useAuth();
   const widgetContainerRef = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
-  const [showAdminPasscode, setShowAdminPasscode] = useState<boolean>(false);
-  const [passcode, setPasscode] = useState<string>('');
-  const [submittingPasscode, setSubmittingPasscode] = useState<boolean>(false);
+  const [showAdminPasscode, setShowAdminPasscode] = useState<boolean>(defaultShowPasscode);
+
+  useEffect(() => {
+    setShowAdminPasscode(defaultShowPasscode);
+  }, [defaultShowPasscode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -57,21 +64,6 @@ export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({ onClose 
     };
   }, [authConfig.botUsername]);
 
-  const handlePasscodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!passcode.trim()) return;
-    try {
-      setSubmittingPasscode(true);
-      setError(null);
-      await loginWithAdminPasscode(passcode);
-      onClose();
-    } catch (err: any) {
-      setError(err.message || 'Admin passcode authentication failed');
-    } finally {
-      setSubmittingPasscode(false);
-    }
-  };
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
@@ -83,12 +75,14 @@ export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({ onClose 
         <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#3390EC]" />
-            <h3 className="text-base font-semibold text-white">Sign in with Telegram</h3>
+            <h3 className="text-base font-semibold text-white">
+              {showAdminPasscode ? 'Sign in / Admin Access' : 'Sign in with Telegram'}
+            </h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Telegram sign-in modal"
+            aria-label="Close sign-in modal"
             className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/[0.06]"
           >
             <X className="w-5 h-5" />
@@ -132,40 +126,18 @@ export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({ onClose 
         )}
 
         {authConfig.adminPasscodeEnabled && (
-          <div className="pt-2 border-t border-white/[0.07]">
+          <div className="pt-3 border-t border-white/[0.07]">
             {!showAdminPasscode ? (
               <button
                 type="button"
                 onClick={() => setShowAdminPasscode(true)}
-                className="w-full py-2 text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center justify-center gap-1.5"
+                className="w-full py-2.5 px-3 bg-[#191C24] hover:bg-white/[0.08] border border-white/[0.08] rounded-xl text-xs font-medium text-zinc-200 inline-flex items-center justify-center gap-1.5 transition"
               >
-                <KeyRound className="w-3.5 h-3.5" />
+                <KeyRound className="w-3.5 h-3.5 text-[#3390EC]" />
                 <span>Admin Passcode Sign-In</span>
               </button>
             ) : (
-              <form onSubmit={handlePasscodeSubmit} className="space-y-2.5 pt-1">
-                <label htmlFor="admin-passcode-input" className="block text-xs font-medium text-zinc-300">
-                  Admin Operator Passcode
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    id="admin-passcode-input"
-                    type="password"
-                    required
-                    value={passcode}
-                    onChange={(e) => setPasscode(e.target.value)}
-                    placeholder="Enter admin passcode..."
-                    className="flex-1 min-w-0 bg-[#0E1015] border border-white/[0.08] rounded-xl px-3 py-2 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={submittingPasscode}
-                    className="px-3.5 py-2 bg-white hover:bg-zinc-200 text-zinc-950 rounded-xl text-xs font-semibold shrink-0 min-h-[38px]"
-                  >
-                    {submittingPasscode ? '...' : 'Unlock'}
-                  </button>
-                </div>
-              </form>
+              <AdminPasscodeForm onSuccess={onClose} />
             )}
           </div>
         )}

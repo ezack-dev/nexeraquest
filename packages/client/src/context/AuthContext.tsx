@@ -23,6 +23,8 @@ interface AuthContextType {
   logout: () => Promise<void>;
   showLoginModal: boolean;
   setShowLoginModal: (open: boolean) => void;
+  loginModalDefaultPasscode: boolean;
+  openLoginModal: (options?: { focusPasscode?: boolean }) => void;
   isTelegram: boolean;
   authMode: AuthMode;
   authConfig: AuthConfig;
@@ -42,6 +44,8 @@ const AuthContext = createContext<AuthContextType>({
   logout: async () => {},
   showLoginModal: false,
   setShowLoginModal: () => {},
+  loginModalDefaultPasscode: false,
+  openLoginModal: () => {},
   isTelegram: false,
   authMode: 'demo',
   authConfig: {
@@ -72,7 +76,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState<boolean>(true);
   const [isTelegram, setIsTelegram] = useState<boolean>(false);
   const [authMode, setAuthMode] = useState<AuthMode>('demo');
-  const [showLoginModal, setShowLoginModal] = useState<boolean>(false);
+  const [showLoginModal, setShowLoginModalState] = useState<boolean>(false);
+  const [loginModalDefaultPasscode, setLoginModalDefaultPasscode] = useState<boolean>(false);
+
+  const openLoginModal = (options?: { focusPasscode?: boolean }) => {
+    setLoginModalDefaultPasscode(Boolean(options?.focusPasscode));
+    setShowLoginModalState(true);
+  };
+
+  const setShowLoginModal = (open: boolean) => {
+    if (!open) setLoginModalDefaultPasscode(false);
+    setShowLoginModalState(open);
+  };
   const [authConfig, setAuthConfig] = useState<AuthConfig>({
     botUsername: null,
     telegramAuthConfigured: false,
@@ -256,6 +271,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         logout,
         showLoginModal,
         setShowLoginModal,
+        loginModalDefaultPasscode,
+        openLoginModal,
         isTelegram,
         authMode,
         authConfig,

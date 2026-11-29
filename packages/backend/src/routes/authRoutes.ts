@@ -199,6 +199,7 @@ function formatUserResponse(user: any, authMode?: string) {
  * Public auth configuration for client (Telegram bot handle, admin fallback, & demo flag)
  */
 authRouter.get('/config', (_req: Request, res: Response): void => {
+  res.setHeader('Cache-Control', 'no-store');
   res.json({
     botUsername: TelegramBotService.getBotUsername(),
     telegramAuthConfigured: TelegramBotService.isLive(),
