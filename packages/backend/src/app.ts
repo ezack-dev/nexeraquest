@@ -104,8 +104,11 @@ export function createApp() {
   });
 
   app.use('/api', (req, res, next) => {
-    if (req.path === '/health') return next();
+    if (req.path === '/health' || req.path === '/telegram/webhook') return next();
     globalApiLimiter(req, res, next);
+  });
+  app.post('/api/telegram/webhook', (req, res, next) => {
+    TelegramBotService.handleWebhook(req, res).catch(next);
   });
   app.use('/api/auth/admin-login', adminPasscodeLimiter);
   app.use('/api/auth/telegram', authLimiter);

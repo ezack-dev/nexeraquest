@@ -1,12 +1,50 @@
-import { Bot, InlineKeyboard } from 'grammy';
+import crypto from 'crypto';
+import type { Request, Response } from 'express';
+import { Bot, GrammyError, InlineKeyboard, webhookCallback } from 'grammy';
 import { prisma } from '../prisma.js';
 
 export class TelegramBotService {
   private static bot: Bot | null = null;
   private static botUsername: string | null = null;
+  private static webhookHandler: ((req: Request, res: Response) => Promise<void>) | null = null;
+  private static pollingRetryTimer: NodeJS.Timeout | null = null;
+  private static webhookRetryTimer: NodeJS.Timeout | null = null;
+  private static isStopped = false;
+  private static mode: 'mock' | 'webhook' | 'polling' | 'api-only' = 'mock';
+
+  private static clearTimers() {
+    if (this.pollingRetryTimer) {
+      clearTimeout(this.pollingRetryTimer);
+      this.pollingRetryTimer = null;
+    }
+    if (this.webhookRetryTimer) {
+      clearTimeout(this.webhookRetryTimer);
+      this.webhookRetryTimer = null;
+    }
+  }
+
+  private static isPublicHttpsUrl(urlStr: string): boolean {
+    try {
+      const parsed = new URL(urlStr);
+      const host = parsed.hostname.toLowerCase();
+      return (
+        parsed.protocol === 'https:' &&
+        host !== 'localhost' &&
+        host !== '127.0.0.1' &&
+        host !== '::1' &&
+        !host.endsWith('.local')
+      );
+    } catch {
+      return false;
+    }
+  }
 
   static getBotUsername(): string | null {
     return this.botUsername || process.env.TELEGRAM_BOT_USERNAME?.replace(/^@/, '') || null;
+  }
+
+  static getMode(): 'mock' | 'webhook' | 'polling' | 'api-only' {
+    return this.mode;
   }
 
   static isLive(): boolean {
@@ -14,8 +52,21 @@ export class TelegramBotService {
     return Boolean(token && !token.startsWith('mock_'));
   }
 
+  static async handleWebhook(req: Request, res: Response) {
+    if (!this.webhookHandler) {
+      res.status(503).json({ error: 'Telegram webhook is not enabled on this instance' });
+      return;
+    }
+    await this.webhookHandler(req, res);
+  }
+
   static async init(token: string, webAppUrl: string) {
+    this.isStopped = false;
+    this.clearTimers();
+    this.webhookHandler = null;
+
     if (!token || token.startsWith('mock_')) {
+      this.mode = 'mock';
       console.log('ℹ️ Telegram Bot running in mock mode (Set TELEGRAM_BOT_TOKEN for live Telegram connectivity).');
       return null;
     }
@@ -24,15 +75,15 @@ export class TelegramBotService {
       this.bot = new Bot(token);
 
       this.bot.catch((err) => {
-        console.warn('⚠️ Telegram Bot polling error:', err.message);
+        console.warn('⚠️ Telegram Bot middleware error:', err.message);
       });
 
-      // Fetch bot info early so /api/auth/config immediately knows botUsername
+      // Initialize botInfo early so /api/auth/config and webhook callbacks know botUsername immediately
       try {
-        const me = await this.bot.api.getMe();
-        this.botUsername = me.username ?? null;
+        await this.bot.init();
+        this.botUsername = this.bot.botInfo.username ?? null;
       } catch (meErr: any) {
-        console.warn('⚠️ Could not fetch bot getMe():', meErr?.message);
+        console.warn('⚠️ Could not initialize bot getMe():', meErr?.message);
       }
 
       // Handle /start with optional referral payload: /start ref_USER123
@@ -118,13 +169,40 @@ export class TelegramBotService {
         );
       });
 
-      this.bot.start({
-        onStart: (botInfo) => {
-          this.botUsername = botInfo.username ?? null;
-          console.log(`🤖 Telegram Bot @${botInfo.username} started listening (WebApp: ${webAppUrl}).`);
-        },
-      });
+      const cleanBaseUrl = webAppUrl.replace(/\/+$/, '');
+      const forcePolling = process.env.TELEGRAM_POLLING === 'true';
 
+      if (!forcePolling && this.isPublicHttpsUrl(cleanBaseUrl) && process.env.NODE_ENV !== 'test') {
+        const webhookUrl = `${cleanBaseUrl}/api/telegram/webhook`;
+        const secretToken = crypto
+          .createHmac('sha256', token)
+          .update('nexeraquest-tg-webhook-v1')
+          .digest('hex')
+          .slice(0, 48);
+
+        this.webhookHandler = webhookCallback(this.bot, 'express', {
+          secretToken,
+          onTimeout: 'return',
+          timeoutMilliseconds: 10_000,
+        }) as unknown as (req: Request, res: Response) => Promise<void>;
+        this.mode = 'webhook';
+
+        await this.registerWebhook(webhookUrl, secretToken);
+        return this.bot;
+      }
+
+      if (!forcePolling) {
+        const existingWebhook = await this.bot.api.getWebhookInfo().catch(() => null);
+        if (existingWebhook?.url) {
+          this.mode = 'api-only';
+          console.log(
+            `ℹ️ Remote Telegram webhook active (${existingWebhook.url}); skipping local polling to protect production webhook. Set TELEGRAM_POLLING=true to override.`
+          );
+          return this.bot;
+        }
+      }
+
+      this.startPollingWithBackoff(webAppUrl);
       return this.bot;
     } catch (err) {
       console.warn('⚠️ Could not start Telegram bot with provided token:', err);
@@ -132,11 +210,73 @@ export class TelegramBotService {
     }
   }
 
+  private static async registerWebhook(webhookUrl: string, secretToken: string, attempt = 1) {
+    if (!this.bot || this.isStopped) return;
+    try {
+      await this.bot.api.setWebhook(webhookUrl, {
+        secret_token: secretToken,
+        drop_pending_updates: false,
+      });
+      console.log(
+        `🤖 Telegram Bot @${this.botUsername || 'unknown'} webhook active at ${webhookUrl}`
+      );
+    } catch (err: any) {
+      if (this.isStopped) return;
+      const retryAfterSec =
+        err instanceof GrammyError && err.error_code === 429 && err.parameters?.retry_after
+          ? Number(err.parameters.retry_after) + 1
+          : 0;
+      const delayMs = retryAfterSec > 0 ? retryAfterSec * 1000 : Math.min(30_000, attempt * 5_000);
+      console.warn(
+        `⚠️ Failed to register Telegram webhook (attempt ${attempt}): ${err?.message || err}`
+      );
+      if (attempt < 5) {
+        this.webhookRetryTimer = setTimeout(() => {
+          void this.registerWebhook(webhookUrl, secretToken, attempt + 1);
+        }, delayMs);
+      }
+    }
+  }
+
+  private static startPollingWithBackoff(webAppUrl: string, attempt = 1) {
+    if (!this.bot || this.isStopped) return;
+    this.mode = 'polling';
+    const botRef = this.bot;
+
+    botRef
+      .start({
+        onStart: (botInfo) => {
+          this.botUsername = botInfo.username ?? null;
+          console.log(
+            `🤖 Telegram Bot @${botInfo.username} started polling (WebApp: ${webAppUrl}).`
+          );
+        },
+      })
+      .catch((err: any) => {
+        if (this.isStopped || this.bot !== botRef) return;
+        const isConflict =
+          err instanceof GrammyError
+            ? err.error_code === 409
+            : String(err?.message || '').includes('409');
+        const delayMs = Math.min(30_000, attempt * 5_000);
+        console.warn(
+          isConflict
+            ? `⚠️ Telegram polling conflict (409) — another instance is polling; retrying in ${delayMs / 1000}s...`
+            : `⚠️ Telegram polling stopped unexpectedly (${err?.message || err}); retrying in ${delayMs / 1000}s...`
+        );
+        this.pollingRetryTimer = setTimeout(() => {
+          this.startPollingWithBackoff(webAppUrl, Math.min(attempt + 1, 6));
+        }, delayMs);
+      });
+  }
+
   static async stop() {
-    if (this.bot) {
+    this.isStopped = true;
+    this.clearTimers();
+    if (this.bot && this.mode === 'polling') {
       try {
         await this.bot.stop();
-        console.log('🛑 Telegram Bot stopped cleanly.');
+        console.log('🛑 Telegram Bot polling stopped cleanly.');
       } catch (err) {
         console.warn('⚠️ Error stopping Telegram Bot:', err);
       }
