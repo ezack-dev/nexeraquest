@@ -2,6 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../api.js';
 import { AuditSummary, FraudCase, Campaign } from '../../types.js';
 import { MonitorView } from '../MonitorView.js';
+import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
+import {
+  buildTonkeeperTransferUrl,
+  sendArbitrumUsdtViaBrowserWallet,
+} from '../../utils/walletPayments.js';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -9,6 +14,8 @@ import {
   XCircle,
   AlertCircle,
   RefreshCw,
+  ExternalLink,
+  Wallet,
 } from 'lucide-react';
 
 export const AdminConsoleView: React.FC = () => {
@@ -289,8 +296,8 @@ export const AdminConsoleView: React.FC = () => {
                           · Trust {p.taskInstance?.user?.trustScore}/100
                         </span>
                       </p>
-                      <div className="p-3 bg-[#13151B] rounded-xl border border-white/[0.07] text-xs font-mono text-zinc-300 break-words">
-                        {p.payload}
+                      <div className="p-3 bg-[#13151B] rounded-xl border border-white/[0.07]">
+                        <ProofPayloadPreview payload={p.payload} />
                       </div>
                     </div>
 
@@ -559,6 +566,18 @@ export const AdminConsoleView: React.FC = () => {
                 <span>Contributor Pending Withdrawals:</span>
                 <span className="text-zinc-100 font-semibold">${audit.totalPendingLiability.toFixed(2)} USDT</span>
               </div>
+              <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5">
+                <span>Referral Bonuses Paid (from Platform Revenue):</span>
+                <span className="text-zinc-100 font-semibold">
+                  ${(audit.totalReferralBonuses ?? 0).toFixed(2)} USDT
+                </span>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5">
+                <span>Net Platform Revenue (Fees - Referral Bonuses):</span>
+                <span className="text-[#3390EC] font-semibold">
+                  ${(audit.netPlatformRevenue ?? audit.totalPlatformFees).toFixed(2)} USDT
+                </span>
+              </div>
               <div className="flex flex-col sm:flex-row sm:justify-between gap-1 border-t border-white/[0.07] pt-2 font-semibold text-emerald-400">
                 <span>Reconciliation Status:</span>
                 <span>
@@ -664,6 +683,47 @@ export const AdminConsoleView: React.FC = () => {
               <p className="font-mono text-zinc-200 break-all select-all">
                 {authorizePrompt.destinationAddress}
               </p>
+              <div className="pt-2 flex flex-wrap gap-2">
+                {authorizePrompt.network === 'TON' && (
+                  <a
+                    href={buildTonkeeperTransferUrl(
+                      authorizePrompt.destinationAddress,
+                      authorizePrompt.amount,
+                      `NexeraQuest payout for @${authorizePrompt.username || 'user'}`
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-2 px-3 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.09] text-[#3390EC] rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span>Open in Tonkeeper (Pre-filled USDT)</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                )}
+                {authorizePrompt.network === 'ARBITRUM' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const hash = await sendArbitrumUsdtViaBrowserWallet(
+                          authorizePrompt.destinationAddress,
+                          authorizePrompt.amount
+                        );
+                        setTxHashInput(hash);
+                        setBanner({
+                          type: 'success',
+                          text: `Broadcast Arbitrum USDT transfer: ${hash}`,
+                        });
+                      } catch (err: any) {
+                        setBanner({ type: 'error', text: err.message });
+                      }
+                    }}
+                    className="w-full py-2 px-3 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.09] text-[#3390EC] rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Wallet className="w-3.5 h-3.5" />
+                    <span>Pay Arbitrum USDT via Browser Wallet</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div>

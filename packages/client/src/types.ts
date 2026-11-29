@@ -113,6 +113,8 @@ export interface FraudCase {
 export interface AuditSummary {
   totalDeposits: number;
   totalPlatformFees: number;
+  totalReferralBonuses?: number;
+  netPlatformRevenue?: number;
   totalRewardsEarned: number;
   totalWithdrawalsSettled: number;
   totalRefunds: number;

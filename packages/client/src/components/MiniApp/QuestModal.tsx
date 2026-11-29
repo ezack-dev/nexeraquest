@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Campaign, TaskInstance } from '../../types.js';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
-import { X, ExternalLink, ShieldCheck, CheckCircle2, AlertCircle, Clock, ArrowRight } from 'lucide-react';
+import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
+import { compressScreenshotFile } from '../../utils/imageCompression.js';
+import { X, ExternalLink, ShieldCheck, CheckCircle2, AlertCircle, Clock, ArrowRight, Upload, Trash2 } from 'lucide-react';
 
 interface QuestModalProps {
   campaign: Campaign;
@@ -172,9 +174,9 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                 Your submission has been verified and credited to your balance.
               </p>
               {existingTask?.proof?.payload && (
-                <p className="text-xs text-zinc-400 font-mono truncate pt-1">
-                  Proof: {existingTask.proof.payload}
-                </p>
+                <div className="pt-1.5">
+                  <ProofPayloadPreview payload={existingTask.proof.payload} compact />
+                </div>
               )}
             </div>
           )}
@@ -190,9 +192,9 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                 Your proof is in queue. Your balance will update automatically once approved.
               </p>
               {existingTask?.proof?.payload && (
-                <p className="text-xs text-zinc-400 font-mono truncate pt-1">
-                  Submitted: {existingTask.proof.payload}
-                </p>
+                <div className="pt-1.5">
+                  <ProofPayloadPreview payload={existingTask.proof.payload} compact />
+                </div>
               )}
             </div>
           )}
@@ -250,7 +252,57 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                     <span>Complete the steps above, then submit verification below.</span>
                   </div>
 
-                  {campaign.proofType !== 'AUTOMATIC_MEMBERSHIP' && (
+                  {campaign.proofType === 'SCREENSHOT_UPLOAD' ? (
+                    <div className="space-y-2.5">
+                      <span className="block text-xs font-medium text-zinc-300">
+                        Upload Screenshot Proof (PNG, JPEG, or WebP)
+                      </span>
+
+                      {proofPayload && proofPayload.startsWith('data:image/') ? (
+                        <div className="p-3 bg-[#0E1015] border border-white/[0.08] rounded-xl space-y-2.5">
+                          <img
+                            src={proofPayload}
+                            alt="Selected screenshot preview"
+                            className="max-h-48 w-auto mx-auto rounded-lg border border-white/[0.08] object-contain"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setProofPayload('')}
+                            className="w-full py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/20 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove & Choose Another</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="flex flex-col items-center justify-center gap-2 p-5 bg-[#0E1015] hover:bg-[#161922] border border-dashed border-white/[0.15] rounded-xl cursor-pointer transition text-center">
+                          <Upload className="w-5 h-5 text-[#3390EC]" />
+                          <span className="text-xs font-medium text-zinc-200">
+                            Tap to select screenshot from your device
+                          </span>
+                          <span className="text-[11px] text-zinc-500">
+                            Automatically compressed for fast upload
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="sr-only"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              try {
+                                setError(null);
+                                const compressed = await compressScreenshotFile(file);
+                                setProofPayload(compressed);
+                              } catch (imgErr: any) {
+                                setError(imgErr.message || 'Could not process screenshot');
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  ) : campaign.proofType !== 'AUTOMATIC_MEMBERSHIP' ? (
                     <div>
                       <label
                         htmlFor="proof-payload-input"
@@ -274,12 +326,15 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                         className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-3 text-[13px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#3390EC] transition"
                       />
                     </div>
-                  )}
+                  ) : null}
 
                   <button
                     type="button"
                     onClick={handleVerify}
-                    disabled={loading}
+                    disabled={
+                      loading ||
+                      (campaign.proofType === 'SCREENSHOT_UPLOAD' && !proofPayload.startsWith('data:image/'))
+                    }
                     className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-xl transition text-sm flex items-center justify-center gap-2 min-h-[46px]"
                   >
                     {loading ? (

@@ -27,6 +27,8 @@ services:
         value: "false"
       - key: ADMIN_TELEGRAM_IDS
         value: "7314935431,6345453567,8085339222"
+      - key: REFERRAL_BONUS_USDT
+        value: "1.00"
       - key: ADMIN_PASSCODE
         sync: false
       - key: TELEGRAM_BOT_TOKEN

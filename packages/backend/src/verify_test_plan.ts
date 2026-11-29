@@ -74,6 +74,7 @@ async function runTestPlan() {
   const prevToken = process.env.TELEGRAM_BOT_TOKEN;
   const prevAdminIds = process.env.ADMIN_TELEGRAM_IDS;
   const prevSessionSecret = process.env.SESSION_SECRET;
+  const prevRefBonus = process.env.REFERRAL_BONUS_USDT;
 
   try {
     await resetDb();
@@ -86,6 +87,7 @@ async function runTestPlan() {
     process.env.SESSION_SECRET = 'verify_test_plan_session_secret';
     process.env.ADMIN_TELEGRAM_IDS = '7314935431,6345453567,8085339222';
     process.env.ADMIN_PASSCODE = 'test_admin_secret_99';
+    process.env.REFERRAL_BONUS_USDT = '1.00';
 
     // =========================================================================
     // TEST SUITE 1: AUTHENTICATION, PHOTO SYNC & ADMIN ACCESS CONTROL
@@ -810,18 +812,143 @@ async function runTestPlan() {
     assert.equal(closeRes.data.campaign.status, 'CLOSED');
     console.log('✅ PRJ-03 / PRJ-04 / FIN-07: Telemetry, CSV export data, and $49.50 unclaimed escrow refund verified.');
 
+    // =========================================================================
+    // TEST SUITE 8: SCREENSHOT UPLOAD & AUTOMATIC REFERRAL BONUS (REF-01)
+    // =========================================================================
+    const shotCampRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        projectId: project.id,
+        title: 'Upload Wallet Screenshot',
+        description: 'Screenshot test',
+        category: 'CREATIVE',
+        taskType: 'CONTENT_SUBMIT',
+        instructions: 'Upload PNG screenshot',
+        rewardPerAction: 1.00,
+        targetSlots: 5,
+        proofType: 'SCREENSHOT_UPLOAD',
+      },
+      adminToken
+    );
+    await apiCall(baseUrl, `/api/campaigns/${shotCampRes.data.id}/fund`, 'POST', {}, adminToken);
+    const shotCamp = shotCampRes.data;
+
+    const startB_shot = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: shotCamp.id, userId: userB.id },
+      userBToken
+    );
+    assert.equal(startB_shot.status, 201);
+
+    // Invalid non-image payload on SCREENSHOT_UPLOAD -> rejected (400)
+    const badShot = await apiCall(
+      baseUrl,
+      `/api/tasks/${startB_shot.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'plain text not an image' },
+      userBToken
+    );
+    assert.equal(badShot.status, 400);
+
+    // Valid PNG Data URL screenshot -> queued as PENDING
+    const validPngDataUrl =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const okShot = await apiCall(
+      baseUrl,
+      `/api/tasks/${startB_shot.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: validPngDataUrl },
+      userBToken
+    );
+    assert.equal(okShot.status, 200);
+    assert.equal(okShot.data.status, 'PENDING');
+
+    const pendingShotQueue = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    const shotProof = pendingShotQueue.data.find((p: any) => p.taskInstance.userId === userB.id);
+    assert.ok(shotProof);
+
+    // Admin approves User B's FIRST quest -> User A (referrer) automatically gets +$1.00 USDT!
+    const approveShot = await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${shotProof.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+    assert.equal(approveShot.status, 200);
+
+    const balA_afterRef = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(balA_afterRef.data.available, 5.0); // $4.00 + $1.00 automatic referral bonus!
+
+    // User B completes a 2nd quest -> referrer User A must NOT receive a 2nd referral bonus
+    const startB_second = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: velCampIds[0], userId: userB.id },
+      userBToken
+    );
+    assert.equal(startB_second.status, 201);
+    await apiCall(
+      baseUrl,
+      `/api/tasks/${startB_second.data.taskInstance.id}/verify`,
+      'POST',
+      {},
+      userBToken
+    );
+    const pending2 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    const secondProofB = pending2.data.find((p: any) => p.taskInstanceId === startB_second.data.taskInstance.id);
+    assert.ok(secondProofB);
+    await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${secondProofB.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+
+    const balA_noDoubleRef = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(balA_noDoubleRef.data.available, 5.0);
+    console.log('✅ REF-01 / SHOT-01: SCREENSHOT_UPLOAD validation & one-time automatic +$1.00 referral bonus verified.');
+
     const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
+    assert.equal(finalAudit.data.totalReferralBonuses, 1.0);
     assert.equal(finalAudit.data.escrowBalanced, true);
     assert.equal(finalAudit.data.walletBalanced, true);
     assert.equal(finalAudit.data.isBalanced, true);
     console.log(
       `✅ FIN-08: Final Solvency Audit PASSED! Deposits=$${finalAudit.data.totalDeposits.toFixed(2)}, ` +
         `Fees=$${finalAudit.data.totalPlatformFees.toFixed(2)}, ` +
+        `RefBonuses=$${finalAudit.data.totalReferralBonuses.toFixed(2)}, ` +
         `Earned=$${finalAudit.data.totalRewardsEarned.toFixed(2)}, ` +
         `Refunds=$${finalAudit.data.totalRefunds.toFixed(2)}, ` +
         `EscrowBalanced=${finalAudit.data.escrowBalanced}, WalletBalanced=${finalAudit.data.walletBalanced}\n`
     );
+
+    // CORS strictness & IP Rate Limiter verification (SEC-01)
+    const evilCors = await fetch(`${baseUrl}/api/auth/config`, {
+      headers: { Origin: 'https://evil-phishing.example' },
+    });
+    assert.equal(evilCors.headers.get('access-control-allow-origin'), null);
+
+    const tgCors = await fetch(`${baseUrl}/api/auth/config`, {
+      headers: { Origin: 'https://web.telegram.org' },
+    });
+    assert.equal(tgCors.headers.get('access-control-allow-origin'), 'https://web.telegram.org');
+
+    // Suite 1 used 2 admin-login calls; 3 more succeed/fail before 6th triggers HTTP 429
+    for (let i = 0; i < 3; i++) {
+      const attempt = await apiCall(baseUrl, '/api/auth/admin-login', 'POST', { passcode: 'wrong' });
+      assert.equal(attempt.status, 401);
+    }
+    const rateLimitedAdmin = await apiCall(baseUrl, '/api/auth/admin-login', 'POST', { passcode: 'wrong' });
+    assert.equal(rateLimitedAdmin.status, 429);
+    console.log('✅ SEC-01: Strict CORS (Telegram Web allowed, unknown origin blocked) & 429 rate limiter verified.');
 
     // Health check endpoint checks (GET & HEAD across /health, /healthz, /api/health)
     for (const path of ['/health', '/healthz', '/api/health']) {
@@ -850,6 +977,8 @@ async function runTestPlan() {
     else process.env.ADMIN_TELEGRAM_IDS = prevAdminIds;
     if (prevSessionSecret === undefined) delete process.env.SESSION_SECRET;
     else process.env.SESSION_SECRET = prevSessionSecret;
+    if (prevRefBonus === undefined) delete process.env.REFERRAL_BONUS_USDT;
+    else process.env.REFERRAL_BONUS_USDT = prevRefBonus;
     server.close();
     await prisma.$disconnect();
   }

@@ -277,6 +277,77 @@ export class LedgerService {
   }
 
   /**
+   * Credits a one-time referral bonus from platform revenue when a referred friend completes their first quest
+   */
+  static async recordReferralBonus(
+    referredUserId: string,
+    referrerUserId: string,
+    bonusAmount: number
+  ) {
+    if (bonusAmount <= 0) return null;
+
+    return await prisma.$transaction(async (tx) => {
+      const refKey = `referral_${referredUserId}`;
+      const existing = await tx.ledgerEntry.findFirst({
+        where: {
+          referenceId: refKey,
+          type: 'REFERRAL_BONUS',
+        },
+      });
+      if (existing) {
+        return null;
+      }
+
+      let balanceAccount = await tx.balanceAccount.findUnique({
+        where: { userId: referrerUserId },
+      });
+
+      if (!balanceAccount) {
+        balanceAccount = await tx.balanceAccount.create({
+          data: {
+            userId: referrerUserId,
+            available: 0,
+            pending: 0,
+            withdrawn: 0,
+          },
+        });
+      }
+
+      // Debit platform revenue marketing pool
+      await tx.ledgerEntry.create({
+        data: {
+          type: 'REFERRAL_BONUS',
+          direction: 'DEBIT',
+          amount: bonusAmount,
+          currency: 'USDT',
+          referenceId: refKey,
+          description: `Referral bonus funded from platform revenue for onboarding ${referredUserId}`,
+        },
+      });
+
+      // Credit referrer's available balance
+      const creditEntry = await tx.ledgerEntry.create({
+        data: {
+          accountId: balanceAccount.id,
+          type: 'REFERRAL_BONUS',
+          direction: 'CREDIT',
+          amount: bonusAmount,
+          currency: 'USDT',
+          referenceId: refKey,
+          description: `Referral bonus earned for invited contributor ${referredUserId}`,
+        },
+      });
+
+      const updatedAccount = await tx.balanceAccount.update({
+        where: { id: balanceAccount.id },
+        data: { available: { increment: bonusAmount } },
+      });
+
+      return { creditEntry, updatedAccount };
+    });
+  }
+
+  /**
    * Platform-wide financial reconciliation audit
    */
   static async auditLedger() {
@@ -285,6 +356,7 @@ export class LedgerService {
     let totalDeposits = 0;
     let totalPlatformFees = 0;
     let totalRewardsEarned = 0;
+    let totalReferralBonuses = 0;
     let totalWithdrawalsRequested = 0;
     let totalWithdrawalsSettled = 0;
     let totalRefunds = 0;
@@ -297,6 +369,7 @@ export class LedgerService {
         if (e.campaignId) fundedCampaignIds.add(e.campaignId);
       } else if (e.type === 'PLATFORM_FEE') totalPlatformFees += e.amount;
       else if (e.type === 'REWARD_EARNED' && e.direction === 'CREDIT') totalRewardsEarned += e.amount;
+      else if (e.type === 'REFERRAL_BONUS' && e.direction === 'CREDIT') totalReferralBonuses += e.amount;
       else if (e.type === 'WITHDRAWAL_REQUESTED') totalWithdrawalsRequested += e.amount;
       else if (e.type === 'WITHDRAWAL_SETTLED') totalWithdrawalsSettled += e.amount;
       else if (e.type === 'CAMPAIGN_REFUND') totalRefunds += e.amount;
@@ -319,11 +392,13 @@ export class LedgerService {
       0
     );
 
+    const totalContributorLiabilities = totalRewardsEarned + totalReferralBonuses;
+
     const escrowBalanced =
       Math.abs(totalDeposits - (totalRewardsEarned + totalCampaignEscrowLiability + totalRefunds)) < 0.01;
     const walletBalanced =
       Math.abs(
-        totalRewardsEarned - (totalAvailableLiability + totalPendingLiability + totalWithdrawnRecorded)
+        totalContributorLiabilities - (totalAvailableLiability + totalPendingLiability + totalWithdrawnRecorded)
       ) < 0.01;
 
     const isBalanced = escrowBalanced && walletBalanced;
@@ -331,6 +406,8 @@ export class LedgerService {
     return {
       totalDeposits,
       totalPlatformFees,
+      totalReferralBonuses,
+      netPlatformRevenue: Number((totalPlatformFees - totalReferralBonuses).toFixed(2)),
       totalRewardsEarned,
       totalWithdrawalsSettled,
       totalRefunds,

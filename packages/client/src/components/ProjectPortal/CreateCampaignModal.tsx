@@ -154,6 +154,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
               >
                 <option value="AUTOMATIC_MEMBERSHIP">Automatic Telegram Check</option>
                 <option value="LINK_SUBMISSION">URL / Social Link</option>
+                <option value="SCREENSHOT_UPLOAD">Screenshot Upload</option>
                 <option value="TEXT_RESPONSE">Feedback / Text Response</option>
               </select>
             </div>

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../api.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
-import { Wallet, ArrowUpRight, Clock, CheckCircle2, ShieldCheck, X, AlertCircle } from 'lucide-react';
+import { buildExplorerTxUrl, connectBrowserEvmWallet } from '../../utils/walletPayments.js';
+import { Wallet, ArrowUpRight, Clock, CheckCircle2, ShieldCheck, X, AlertCircle, ExternalLink } from 'lucide-react';
 
 export const WalletTab: React.FC = () => {
   const { user, balance, refreshUser, loading: authLoading } = useAuth();
@@ -81,6 +82,8 @@ export const WalletTab: React.FC = () => {
     switch (type) {
       case 'REWARD_EARNED':
         return 'Quest reward credited';
+      case 'REFERRAL_BONUS':
+        return 'Referral bonus earned';
       case 'WITHDRAWAL_REQUESTED':
         return 'Withdrawal pending';
       case 'WITHDRAWAL_SETTLED':
@@ -89,6 +92,16 @@ export const WalletTab: React.FC = () => {
         return 'Withdrawal returned';
       default:
         return type;
+    }
+  };
+
+  const handleConnectEvmWallet = async () => {
+    try {
+      setWithdrawError(null);
+      const addr = await connectBrowserEvmWallet();
+      setDestinationAddress(addr);
+    } catch (err: any) {
+      setWithdrawError(err.message || 'Could not connect wallet');
     }
   };
 
@@ -162,6 +175,13 @@ export const WalletTab: React.FC = () => {
           <div className="space-y-2">
             {balance.ledgerEntries.map((entry) => {
               const isCredit = entry.direction === 'CREDIT';
+              const settledWd =
+                entry.type === 'WITHDRAWAL_SETTLED' && entry.referenceId
+                  ? balance.withdrawals?.find((w) => `withdrawal_${w.id}` === entry.referenceId)
+                  : undefined;
+              const explorerUrl =
+                settledWd?.txHash ? buildExplorerTxUrl(settledWd.network, settledWd.txHash) : null;
+
               return (
                 <div
                   key={entry.id}
@@ -181,9 +201,20 @@ export const WalletTab: React.FC = () => {
                       <p className="text-[13px] font-medium text-zinc-100 truncate">
                         {formatEntryType(entry.type)}
                       </p>
-                      <p className="text-[11px] text-zinc-500 truncate">
-                        {new Date(entry.timestamp).toLocaleString()}
-                      </p>
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                        <span className="truncate">{new Date(entry.timestamp).toLocaleString()}</span>
+                        {explorerUrl && (
+                          <a
+                            href={explorerUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-0.5 text-[#3390EC] hover:underline font-mono shrink-0"
+                          >
+                            <span>Tx</span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -290,9 +321,20 @@ export const WalletTab: React.FC = () => {
               </div>
 
               <div>
-                <label htmlFor="withdraw-address" className="block text-xs text-zinc-400 mb-1.5 font-medium">
-                  Recipient Wallet Address
-                </label>
+                <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5">
+                  <label htmlFor="withdraw-address" className="font-medium">
+                    Recipient Wallet Address
+                  </label>
+                  {network === 'ARBITRUM' && (
+                    <button
+                      type="button"
+                      onClick={handleConnectEvmWallet}
+                      className="text-[#3390EC] hover:underline font-medium"
+                    >
+                      Use Connected Wallet
+                    </button>
+                  )}
+                </div>
                 <input
                   id="withdraw-address"
                   name="destinationAddress"

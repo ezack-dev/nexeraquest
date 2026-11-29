@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { prisma } from '../prisma.js';
 import { LedgerService } from '../services/ledgerService.js';
 import { TrustService } from '../services/trustService.js';
+import { VerificationService } from '../services/verificationService.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
 
 export const adminRouter = Router();
@@ -142,49 +143,11 @@ adminRouter.post('/proofs/:id/decision', async (req: Request, res: Response): Pr
         return;
       }
 
-      // 1. Mark proof as verified
-      await prisma.proof.update({
-        where: { id },
-        data: {
-          status: 'VERIFIED',
-          verifiedAt: new Date(),
-        },
-      });
-
-      // 2. Mark task instance as APPROVED
-      await prisma.taskInstance.update({
-        where: { id: task.id },
-        data: {
-          status: 'APPROVED',
-          completedAt: new Date(),
-        },
-      });
-
-      // 3. Increment campaign completedSlots (and complete if full)
-      await prisma.campaign.update({
-        where: { id: task.campaignId },
-        data: {
-          completedSlots: { increment: 1 },
-          status:
-            task.campaign.completedSlots + 1 >= task.campaign.targetSlots
-              ? 'COMPLETED'
-              : task.campaign.status,
-        },
-      });
-
-      // 4. Double-entry reward credit
-      await LedgerService.recordRewardCredit(
-        task.userId,
-        task.campaignId,
+      await VerificationService.approveAndSettleTask(
         task.id,
-        task.campaign.rewardPerAction
-      );
-
-      // 5. Update Trust Score
-      await TrustService.adjustTrustScore(
         task.userId,
-        'QUEST_APPROVED',
-        2,
+        task.campaign,
+        null,
         `Manual proof approved for ${task.campaign.title}`
       );
 

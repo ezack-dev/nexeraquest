@@ -9,6 +9,37 @@ import { userRouter } from './routes/userRoutes.js';
 import { adminRouter } from './routes/adminRoutes.js';
 import { prisma } from './prisma.js';
 import { TelegramBotService } from './services/telegramBot.js';
+import { createRateLimiter } from './middleware/rateLimiter.js';
+
+const TELEGRAM_WEB_ORIGINS = new Set([
+  'https://web.telegram.org',
+  'https://webk.telegram.org',
+  'https://weba.telegram.org',
+]);
+
+function isAllowedOrigin(origin: string, requestHost: string | undefined, allowedOrigins: string[]): boolean {
+  if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    return true;
+  }
+  if (TELEGRAM_WEB_ORIGINS.has(origin)) {
+    return true;
+  }
+  try {
+    const parsed = new URL(origin);
+    if (requestHost && parsed.host === requestHost) {
+      return true;
+    }
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 function resolveClientDistPath(): string | null {
   const candidates = [
@@ -26,6 +57,8 @@ function resolveClientDistPath(): string | null {
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
+
   const allowedOrigins = [
     process.env.CORS_ORIGIN || 'http://localhost:5173',
     process.env.WEB_APP_URL,
@@ -33,18 +66,52 @@ export function createApp() {
   ].filter(Boolean) as string[];
 
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
-          callback(null, true);
-        } else {
-          callback(null, true); // Same-origin & Telegram WebView origins vary by client platform
-        }
-      },
-      credentials: true,
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      if (!origin) {
+        callback(null, { origin: true, credentials: true });
+        return;
+      }
+      const allowed = isAllowedOrigin(origin, req.headers.host, allowedOrigins);
+      callback(null, { origin: allowed, credentials: true });
     })
   );
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
+
+  const globalApiLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 240,
+    keyPrefix: 'api_global',
+    message: 'Too many requests. Please slow down and try again shortly.',
+  });
+  const authLimiter = createRateLimiter({
+    windowMs: 5 * 60_000,
+    maxRequests: 40,
+    keyPrefix: 'api_auth',
+    message: 'Too many authentication attempts. Please wait a few minutes.',
+  });
+  const adminPasscodeLimiter = createRateLimiter({
+    windowMs: 15 * 60_000,
+    maxRequests: 5,
+    keyPrefix: 'api_admin_passcode',
+    message: 'Too many admin passcode attempts. Try again in 15 minutes.',
+  });
+  const writeActionLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 60,
+    keyPrefix: 'api_write',
+    message: 'Action rate limit exceeded. Please wait a minute.',
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health') return next();
+    globalApiLimiter(req, res, next);
+  });
+  app.use('/api/auth/admin-login', adminPasscodeLimiter);
+  app.use('/api/auth/telegram', authLimiter);
+  app.use('/api/auth/telegram-widget', authLimiter);
+  app.use('/api/tasks', writeActionLimiter);
+  app.use('/api/user/withdraw', writeActionLimiter);
 
   // Request logger
   app.use((req, res, next) => {

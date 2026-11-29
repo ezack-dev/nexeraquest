@@ -3,6 +3,9 @@ import { LedgerService } from './ledgerService.js';
 import { TrustService } from './trustService.js';
 import { TelegramBotService } from './telegramBot.js';
 
+const SCREENSHOT_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
+const MAX_SCREENSHOT_PAYLOAD_CHARS = 1_500_000;
+
 export class VerificationService {
   /**
    * Counts occupied slots (both APPROVED and SUBMITTED proofs) to prevent over-subscription
@@ -15,6 +18,48 @@ export class VerificationService {
         ...(excludeTaskInstanceId ? { id: { not: excludeTaskInstanceId } } : {}),
       },
     });
+  }
+
+  /**
+   * Triggers automatic referrer bonus once when a referred user completes their first quest
+   */
+  private static async triggerReferralBonusIfEligible(userId: string) {
+    const bonusAmount = Number(process.env.REFERRAL_BONUS_USDT ?? '1.00');
+    if (!Number.isFinite(bonusAmount) || bonusAmount <= 0) return;
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, referredById: true, username: true },
+    });
+
+    if (!user?.referredById || user.referredById === user.id) return;
+
+    const approvedCount = await prisma.taskInstance.count({
+      where: { userId, status: 'APPROVED' },
+    });
+
+    if (approvedCount !== 1) return;
+
+    const credited = await LedgerService.recordReferralBonus(user.id, user.referredById, bonusAmount);
+    if (!credited) return;
+
+    await TrustService.adjustTrustScore(
+      user.referredById,
+      'REFERRAL_BONUS',
+      2,
+      `Referral bonus (+${bonusAmount.toFixed(2)} USDT) for @${user.username || 'friend'}'s first quest`
+    );
+
+    const referrer = await prisma.user.findUnique({
+      where: { id: user.referredById },
+      select: { telegramId: true },
+    });
+    if (referrer?.telegramId) {
+      await TelegramBotService.sendNotification(
+        referrer.telegramId,
+        `🎉 Your invited friend @${user.username || 'contributor'} completed their first quest! *+${bonusAmount.toFixed(2)} USDT* referral bonus has been credited to your balance.`
+      );
+    }
   }
 
   /**
@@ -59,30 +104,53 @@ export class VerificationService {
   }
 
   /**
-   * Shared atomic settlement helper for verified tasks
+   * Shared atomic approval & reward settlement helper used by both automatic Telegram checks
+   * and manual Admin proof approval
    */
-  private static async settleVerifiedTask(
+  static async approveAndSettleTask(
     taskInstanceId: string,
     userId: string,
-    campaign: { id: string; title: string; rewardPerAction: number; completedSlots: number; targetSlots: number; status: string; proofType: string },
-    proofPayload: string,
+    campaign: {
+      id: string;
+      title: string;
+      rewardPerAction: number;
+      completedSlots: number;
+      targetSlots: number;
+      status: string;
+      proofType: string;
+    },
+    proofPayload: string | null,
     trustReason: string
   ) {
-    await prisma.proof.upsert({
-      where: { taskInstanceId },
-      update: {
-        payload: proofPayload,
-        status: 'VERIFIED',
-        verifiedAt: new Date(),
-      },
-      create: {
-        taskInstanceId,
-        proofType: campaign.proofType,
-        payload: proofPayload,
-        status: 'VERIFIED',
-        verifiedAt: new Date(),
-      },
-    });
+    if (campaign.completedSlots >= campaign.targetSlots) {
+      throw new Error('Campaign has already reached maximum target slots');
+    }
+
+    if (proofPayload !== null) {
+      await prisma.proof.upsert({
+        where: { taskInstanceId },
+        update: {
+          payload: proofPayload,
+          status: 'VERIFIED',
+          verifiedAt: new Date(),
+        },
+        create: {
+          taskInstanceId,
+          proofType: campaign.proofType,
+          payload: proofPayload,
+          status: 'VERIFIED',
+          verifiedAt: new Date(),
+        },
+      });
+    } else {
+      await prisma.proof.update({
+        where: { taskInstanceId },
+        data: {
+          status: 'VERIFIED',
+          verifiedAt: new Date(),
+        },
+      });
+    }
 
     await prisma.taskInstance.update({
       where: { id: taskInstanceId },
@@ -116,6 +184,8 @@ export class VerificationService {
       2,
       trustReason
     );
+
+    await this.triggerReferralBonusIfEligible(userId);
   }
 
   /**
@@ -164,7 +234,7 @@ export class VerificationService {
         );
       }
 
-      await this.settleVerifiedTask(
+      await this.approveAndSettleTask(
         taskInstanceId,
         userId,
         campaign,
@@ -189,7 +259,7 @@ export class VerificationService {
   }
 
   /**
-   * Submits proof for mandatory Admin review (no URL auto-approval bypasses)
+   * Submits proof (link, text, or screenshot image) for mandatory Admin review
    */
   static async submitManualProof(
     taskInstanceId: string,
@@ -212,6 +282,16 @@ export class VerificationService {
 
     const trimmedPayload = payload.trim();
 
+    if (proofType === 'SCREENSHOT_UPLOAD') {
+      const isDataImg = SCREENSHOT_DATA_URL_REGEX.test(trimmedPayload);
+      const isHttpsImg = trimmedPayload.startsWith('https://');
+      if ((!isDataImg && !isHttpsImg) || trimmedPayload.length > MAX_SCREENSHOT_PAYLOAD_CHARS) {
+        throw new Error(
+          'Invalid screenshot image. Please upload a PNG, JPEG, or WebP screenshot (under 1.5MB).'
+        );
+      }
+    }
+
     // Anti-cheat: Check if identical payload was already submitted/verified by another user
     const isDuplicate = await TrustService.checkDuplicateProof(trimmedPayload, taskInstanceId);
     if (isDuplicate) {
@@ -221,7 +301,9 @@ export class VerificationService {
         -20,
         `Duplicate proof submission detected for campaign ${campaign.title}`
       );
-      throw new Error('This proof payload has already been submitted by another user. Plagiarism/Sybil attempt flagged.');
+      throw new Error(
+        'This proof payload has already been submitted by another user. Plagiarism/Sybil attempt flagged.'
+      );
     }
 
     return this.queueForAdminReview(

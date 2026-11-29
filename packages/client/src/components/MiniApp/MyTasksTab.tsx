@@ -3,6 +3,7 @@ import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { TaskInstance } from '../../types.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
+import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
 import { CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
 
 export const MyTasksTab: React.FC = () => {
@@ -116,7 +117,7 @@ export const MyTasksTab: React.FC = () => {
                         {task.completedAt ? new Date(task.completedAt).toLocaleDateString() : 'Recent'}
                       </span>
                     </div>
-                    <p className="text-zinc-300 font-mono truncate">{task.proof.payload}</p>
+                    <ProofPayloadPreview payload={task.proof.payload} compact />
                     {task.proof.rejectionReason && (
                       <p className="text-rose-400 text-xs pt-0.5">Reason: {task.proof.rejectionReason}</p>
                     )}
