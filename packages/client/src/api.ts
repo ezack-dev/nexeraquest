@@ -33,6 +33,8 @@ export const api = {
       telegramAuthConfigured: boolean;
       demoModeEnabled: boolean;
       adminPasscodeEnabled?: boolean;
+      referralBonusEnabled?: boolean;
+      referralBonusAmount?: number;
     }>('/auth/config'),
 
   authTelegram: (data: { initData?: string; mockUser?: any; referralCode?: string }) =>
@@ -171,6 +173,17 @@ export const api = {
     }),
 
   getLedgerAudit: () => request<any>('/admin/ledger/audit'),
+
+  getAdminSettings: () =>
+    request<{ referralBonusEnabled: boolean; referralBonusAmount: number; updatedAt?: string }>(
+      '/admin/settings'
+    ),
+
+  updateReferralSettings: (data: { enabled: boolean; bonusAmount: number }) =>
+    request<{ success: boolean; message: string; settings: any }>('/admin/settings/referral', {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
 
   // Health & Monitor
   getHealth: async (): Promise<{

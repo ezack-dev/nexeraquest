@@ -2,6 +2,7 @@ import { prisma } from '../prisma.js';
 import { LedgerService } from './ledgerService.js';
 import { TrustService } from './trustService.js';
 import { TelegramBotService } from './telegramBot.js';
+import { SettingsService } from './settingsService.js';
 
 const SCREENSHOT_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
 const MAX_SCREENSHOT_PAYLOAD_CHARS = 1_500_000;
@@ -21,10 +22,14 @@ export class VerificationService {
   }
 
   /**
-   * Triggers automatic referrer bonus once when a referred user completes their first quest
+   * Triggers automatic referrer bonus once when a referred user completes their first quest,
+   * ONLY when referralBonusEnabled is enabled by an Admin in PlatformSettings.
    */
   private static async triggerReferralBonusIfEligible(userId: string) {
-    const bonusAmount = Number(process.env.REFERRAL_BONUS_USDT ?? '1.00');
+    const settings = await SettingsService.getSettings();
+    if (!settings.referralBonusEnabled) return;
+
+    const bonusAmount = Number(settings.referralBonusAmount ?? 0);
     if (!Number.isFinite(bonusAmount) || bonusAmount <= 0) return;
 
     const user = await prisma.user.findUnique({

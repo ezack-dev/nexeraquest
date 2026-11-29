@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { prisma } from '../prisma.js';
 import { TrustService } from '../services/trustService.js';
 import { TelegramBotService } from '../services/telegramBot.js';
+import { SettingsService } from '../services/settingsService.js';
 import {
   computeIsAdmin,
   requireAuth,
@@ -198,14 +199,28 @@ function formatUserResponse(user: any, authMode?: string) {
  * GET /api/auth/config
  * Public auth configuration for client (Telegram bot handle, admin fallback, & demo flag)
  */
-authRouter.get('/config', (_req: Request, res: Response): void => {
+authRouter.get('/config', async (_req: Request, res: Response): Promise<void> => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json({
-    botUsername: TelegramBotService.getBotUsername(),
-    telegramAuthConfigured: TelegramBotService.isLive(),
-    demoModeEnabled: process.env.ENABLE_DEMO_AUTH !== 'false',
-    adminPasscodeEnabled: Boolean(process.env.ADMIN_PASSCODE?.trim()),
-  });
+  try {
+    const settings = await SettingsService.getSettings();
+    res.json({
+      botUsername: TelegramBotService.getBotUsername(),
+      telegramAuthConfigured: TelegramBotService.isLive(),
+      demoModeEnabled: process.env.ENABLE_DEMO_AUTH !== 'false',
+      adminPasscodeEnabled: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      referralBonusEnabled: settings.referralBonusEnabled,
+      referralBonusAmount: settings.referralBonusAmount,
+    });
+  } catch {
+    res.json({
+      botUsername: TelegramBotService.getBotUsername(),
+      telegramAuthConfigured: TelegramBotService.isLive(),
+      demoModeEnabled: process.env.ENABLE_DEMO_AUTH !== 'false',
+      adminPasscodeEnabled: Boolean(process.env.ADMIN_PASSCODE?.trim()),
+      referralBonusEnabled: false,
+      referralBonusAmount: 1.0,
+    });
+  }
 });
 
 /**

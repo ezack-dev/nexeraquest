@@ -168,3 +168,11 @@ model AuditEvent {
   details    String?  // JSON string
   createdAt  DateTime @default(now())
 }
+
+model PlatformSettings {
+  id                   String   @id @default("default")
+  referralBonusEnabled Boolean  @default(false)
+  referralBonusAmount  Float    @default(1.0)
+  updatedBy            String?
+  updatedAt            DateTime @updatedAt
+}

@@ -46,6 +46,7 @@ function buildTelegramInitData(botToken: string, userObj: any): string {
 }
 
 async function resetDb() {
+  await prisma.platformSettings.deleteMany();
   await prisma.auditEvent.deleteMany();
   await prisma.fraudCase.deleteMany();
   await prisma.trustEvent.deleteMany();
@@ -74,7 +75,6 @@ async function runTestPlan() {
   const prevToken = process.env.TELEGRAM_BOT_TOKEN;
   const prevAdminIds = process.env.ADMIN_TELEGRAM_IDS;
   const prevSessionSecret = process.env.SESSION_SECRET;
-  const prevRefBonus = process.env.REFERRAL_BONUS_USDT;
 
   try {
     await resetDb();
@@ -87,7 +87,6 @@ async function runTestPlan() {
     process.env.SESSION_SECRET = 'verify_test_plan_session_secret';
     process.env.ADMIN_TELEGRAM_IDS = '7314935431,6345453567,8085339222';
     process.env.ADMIN_PASSCODE = 'test_admin_secret_99';
-    process.env.REFERRAL_BONUS_USDT = '1.00';
 
     // =========================================================================
     // TEST SUITE 1: AUTHENTICATION, PHOTO SYNC & ADMIN ACCESS CONTROL
@@ -249,6 +248,15 @@ async function runTestPlan() {
 
     const spoofTaskStart = await apiCall(baseUrl, '/api/tasks/start', 'POST', { campaignId: 'x', userId: userA.id }, userBToken);
     assert.equal(spoofTaskStart.status, 403);
+
+    const nonAdminSettings = await apiCall(
+      baseUrl,
+      '/api/admin/settings/referral',
+      'PUT',
+      { enabled: true, bonusAmount: 5 },
+      userAToken
+    );
+    assert.equal(nonAdminSettings.status, 403);
     console.log('✅ AUTH-04: Endpoint auth guards (401 missing token, 403 non-admin & userId spoofing) verified.');
 
     // =========================================================================
@@ -871,7 +879,11 @@ async function runTestPlan() {
     const shotProof = pendingShotQueue.data.find((p: any) => p.taskInstance.userId === userB.id);
     assert.ok(shotProof);
 
-    // Admin approves User B's FIRST quest -> User A (referrer) automatically gets +$1.00 USDT!
+    // By default PlatformSettings.referralBonusEnabled === false (counted, zero bonus paid yet)
+    const defaultCfg = await apiCall(baseUrl, '/api/auth/config');
+    assert.equal(defaultCfg.data.referralBonusEnabled, false);
+
+    // Admin approves User B's FIRST quest while referral rewards are OFF -> User B gets $1.00, User A stays at $4.00
     const approveShot = await apiCall(
       baseUrl,
       `/api/admin/proofs/${shotProof.id}/decision`,
@@ -881,31 +893,79 @@ async function runTestPlan() {
     );
     assert.equal(approveShot.status, 200);
 
-    const balA_afterRef = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
-    assert.equal(balA_afterRef.data.available, 5.0); // $4.00 + $1.00 automatic referral bonus!
+    const balA_whileRefOff = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(balA_whileRefOff.data.available, 4.0);
 
-    // User B completes a 2nd quest -> referrer User A must NOT receive a 2nd referral bonus
-    const startB_second = await apiCall(
+    // Admin enables referral rewards ($1.00) via Admin settings endpoint
+    const enableRefRes = await apiCall(
+      baseUrl,
+      '/api/admin/settings/referral',
+      'PUT',
+      { enabled: true, bonusAmount: 1.0 },
+      adminToken
+    );
+    assert.equal(enableRefRes.status, 200);
+    assert.equal(enableRefRes.data.settings.referralBonusEnabled, true);
+
+    // Onboard User E referred by User A -> User E completes 1st quest -> User A gets +$1.00 USDT!
+    const userERes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', {
+      mockUser: { telegramId: '10005', username: 'user_epsilon', firstName: 'Epsilon' },
+      referralCode: userA.referralCode,
+    });
+    const userE = userERes.data.user;
+    const userEToken = userERes.data.sessionToken as string;
+
+    const startE1 = await apiCall(
       baseUrl,
       '/api/tasks/start',
       'POST',
-      { campaignId: velCampIds[0], userId: userB.id },
-      userBToken
+      { campaignId: shotCamp.id, userId: userE.id },
+      userEToken
     );
-    assert.equal(startB_second.status, 201);
+    assert.equal(startE1.status, 201);
     await apiCall(
       baseUrl,
-      `/api/tasks/${startB_second.data.taskInstance.id}/verify`,
+      `/api/tasks/${startE1.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://t.me/i/proof/user_e_1.png' },
+      userEToken
+    );
+    const pendingE1 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    const proofE1 = pendingE1.data.find((p: any) => p.taskInstanceId === startE1.data.taskInstance.id);
+    assert.ok(proofE1);
+    await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${proofE1.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+
+    const balA_afterRef = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(balA_afterRef.data.available, 5.0); // $4.00 + $1.00 after admin enabled referral rewards!
+
+    // User E completes a 2nd quest -> referrer User A must NOT receive a 2nd referral bonus
+    const startE2 = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: velCampIds[0], userId: userE.id },
+      userEToken
+    );
+    assert.equal(startE2.status, 201);
+    await apiCall(
+      baseUrl,
+      `/api/tasks/${startE2.data.taskInstance.id}/verify`,
       'POST',
       {},
-      userBToken
+      userEToken
     );
-    const pending2 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
-    const secondProofB = pending2.data.find((p: any) => p.taskInstanceId === startB_second.data.taskInstance.id);
-    assert.ok(secondProofB);
+    const pendingE2 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    const proofE2 = pendingE2.data.find((p: any) => p.taskInstanceId === startE2.data.taskInstance.id);
+    assert.ok(proofE2);
     await apiCall(
       baseUrl,
-      `/api/admin/proofs/${secondProofB.id}/decision`,
+      `/api/admin/proofs/${proofE2.id}/decision`,
       'POST',
       { decision: 'APPROVE' },
       adminToken
@@ -913,7 +973,9 @@ async function runTestPlan() {
 
     const balA_noDoubleRef = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
     assert.equal(balA_noDoubleRef.data.available, 5.0);
-    console.log('✅ REF-01 / SHOT-01: SCREENSHOT_UPLOAD validation & one-time automatic +$1.00 referral bonus verified.');
+    const profA_refCount = await apiCall(baseUrl, `/api/user/profile/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(profA_refCount.data.stats.referralsCount, 2); // User B + User E both counted!
+    console.log('✅ REF-01 / SHOT-01: Referral OFF-by-default tracking + Admin enable -> one-time +$1.00 bonus verified.');
 
     const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
@@ -923,11 +985,11 @@ async function runTestPlan() {
     assert.equal(finalAudit.data.isBalanced, true);
     console.log(
       `✅ FIN-08: Final Solvency Audit PASSED! Deposits=$${finalAudit.data.totalDeposits.toFixed(2)}, ` +
-        `Fees=$${finalAudit.data.totalPlatformFees.toFixed(2)}, ` +
-        `RefBonuses=$${finalAudit.data.totalReferralBonuses.toFixed(2)}, ` +
-        `Earned=$${finalAudit.data.totalRewardsEarned.toFixed(2)}, ` +
-        `Refunds=$${finalAudit.data.totalRefunds.toFixed(2)}, ` +
-        `EscrowBalanced=${finalAudit.data.escrowBalanced}, WalletBalanced=${finalAudit.data.walletBalanced}\n`
+      `Fees=$${finalAudit.data.totalPlatformFees.toFixed(2)}, ` +
+      `RefBonuses=$${finalAudit.data.totalReferralBonuses.toFixed(2)}, ` +
+      `Earned=$${finalAudit.data.totalRewardsEarned.toFixed(2)}, ` +
+      `Refunds=$${finalAudit.data.totalRefunds.toFixed(2)}, ` +
+      `EscrowBalanced=${finalAudit.data.escrowBalanced}, WalletBalanced=${finalAudit.data.walletBalanced}\n`
     );
 
     // CORS strictness & IP Rate Limiter verification (SEC-01)
@@ -977,8 +1039,6 @@ async function runTestPlan() {
     else process.env.ADMIN_TELEGRAM_IDS = prevAdminIds;
     if (prevSessionSecret === undefined) delete process.env.SESSION_SECRET;
     else process.env.SESSION_SECRET = prevSessionSecret;
-    if (prevRefBonus === undefined) delete process.env.REFERRAL_BONUS_USDT;
-    else process.env.REFERRAL_BONUS_USDT = prevRefBonus;
     server.close();
     await prisma.$disconnect();
   }

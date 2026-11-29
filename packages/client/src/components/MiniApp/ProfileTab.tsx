@@ -6,7 +6,7 @@ import { SignInPromptCard } from '../SignInPromptCard.js';
 import { Shield, Award, Users, Copy, Check, TrendingUp } from 'lucide-react';
 
 export const ProfileTab: React.FC = () => {
-  const { user, authMode, loading: authLoading } = useAuth();
+  const { user, authMode, loading: authLoading, authConfig } = useAuth();
   const [profileData, setProfileData] = useState<any>(null);
   const [copied, setCopied] = useState<boolean>(false);
 
@@ -160,10 +160,18 @@ export const ProfileTab: React.FC = () => {
             <Users className="w-4 h-4 text-[#3390EC]" />
             <span>Invite Friends</span>
           </label>
-          <span className="text-emerald-400 font-mono text-xs tabular-nums">+1.00 USDT / invite</span>
+          {authConfig.referralBonusEnabled && (authConfig.referralBonusAmount ?? 0) > 0 ? (
+            <span className="text-emerald-400 font-mono text-xs tabular-nums">
+              +{(authConfig.referralBonusAmount ?? 1).toFixed(2)} USDT / invite
+            </span>
+          ) : (
+            <span className="text-zinc-400 font-mono text-[11px]">Referral Tracking</span>
+          )}
         </div>
         <p className="text-xs text-zinc-400 leading-relaxed">
-          Earn rewards when friends sign up through your link and complete their first quest.
+          {authConfig.referralBonusEnabled && (authConfig.referralBonusAmount ?? 0) > 0
+            ? 'Earn rewards when friends sign up through your link and complete their first quest.'
+            : 'Share your invite link with friends to track your referrals on your profile.'}
         </p>
 
         <div className="flex items-center gap-2 pt-0.5">

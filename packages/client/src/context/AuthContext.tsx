@@ -9,6 +9,8 @@ export interface AuthConfig {
   telegramAuthConfigured: boolean;
   demoModeEnabled: boolean;
   adminPasscodeEnabled?: boolean;
+  referralBonusEnabled?: boolean;
+  referralBonusAmount?: number;
 }
 
 interface AuthContextType {
@@ -16,6 +18,7 @@ interface AuthContextType {
   balance: BalanceAccount | null;
   loading: boolean;
   refreshUser: () => Promise<void>;
+  refreshAuthConfig: () => Promise<void>;
   switchUser: (mockData: { telegramId: string; username: string; firstName: string }) => Promise<void>;
   loginWithTelegramWidget: (widgetData: any) => Promise<void>;
   loginWithAdminPasscode: (passcode: string) => Promise<void>;
@@ -37,6 +40,7 @@ const AuthContext = createContext<AuthContextType>({
   balance: null,
   loading: true,
   refreshUser: async () => {},
+  refreshAuthConfig: async () => {},
   switchUser: async () => {},
   loginWithTelegramWidget: async () => {},
   loginWithAdminPasscode: async () => {},
@@ -238,6 +242,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const refreshAuthConfig = async () => {
+    try {
+      const cfg = await api.getAuthConfig();
+      setAuthConfig(cfg);
+    } catch {
+      // Ignore config refresh failure
+    }
+  };
+
   const refreshUser = async () => {
     if (!user?.id) return;
     try {
@@ -264,6 +277,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         balance,
         loading,
         refreshUser,
+        refreshAuthConfig,
         switchUser,
         loginWithTelegramWidget,
         loginWithAdminPasscode,

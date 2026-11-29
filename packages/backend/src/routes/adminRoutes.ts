@@ -3,6 +3,7 @@ import { prisma } from '../prisma.js';
 import { LedgerService } from '../services/ledgerService.js';
 import { TrustService } from '../services/trustService.js';
 import { VerificationService } from '../services/verificationService.js';
+import { SettingsService } from '../services/settingsService.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
 
 export const adminRouter = Router();
@@ -375,5 +376,42 @@ adminRouter.get('/ledger/audit', async (req: Request, res: Response): Promise<vo
     res.json(audit);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * GET /api/admin/settings
+ * Returns platform settings (e.g. referral bonus toggle & amount)
+ */
+adminRouter.get('/settings', async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const settings = await SettingsService.getSettings();
+    res.json(settings);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * PUT /api/admin/settings/referral
+ * Admin toggles referral USDT payouts and bonus amount while keeping referral count tracking active
+ */
+adminRouter.put('/settings/referral', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { enabled, bonusAmount } = req.body;
+    const settings = await SettingsService.updateReferralSettings({
+      enabled: Boolean(enabled),
+      bonusAmount: Number(bonusAmount ?? 1.0),
+      updatedBy: req.auth?.telegramId || 'ADMIN',
+    });
+    res.json({
+      success: true,
+      message: settings.referralBonusEnabled
+        ? `Referral rewards enabled (${settings.referralBonusAmount.toFixed(2)} USDT / invite).`
+        : 'Referral rewards disabled. Referrals will continue being counted.',
+      settings,
+    });
+  } catch (error: any) {
+    res.status(400).json({ error: error.message });
   }
 });

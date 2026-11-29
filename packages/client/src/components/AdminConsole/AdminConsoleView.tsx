@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../api.js';
+import { useAuth } from '../../context/AuthContext.js';
 import { AuditSummary, FraudCase, Campaign } from '../../types.js';
 import { MonitorView } from '../MonitorView.js';
 import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
@@ -19,14 +20,18 @@ import {
 } from 'lucide-react';
 
 export const AdminConsoleView: React.FC = () => {
+  const { refreshAuthConfig } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'proofs' | 'withdrawals' | 'fraud' | 'campaigns' | 'audit' | 'monitor'
+    'proofs' | 'withdrawals' | 'fraud' | 'campaigns' | 'audit' | 'settings' | 'monitor'
   >('proofs');
   const [proofs, setProofs] = useState<any[]>([]);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [fraudCases, setFraudCases] = useState<FraudCase[]>([]);
   const [pendingCampaigns, setPendingCampaigns] = useState<Campaign[]>([]);
   const [audit, setAudit] = useState<AuditSummary | null>(null);
+  const [referralEnabled, setReferralEnabled] = useState<boolean>(false);
+  const [referralBonusInput, setReferralBonusInput] = useState<string>('1.00');
+  const [savingSettings, setSavingSettings] = useState<boolean>(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [rejectPrompt, setRejectPrompt] = useState<{
     kind: 'proof' | 'withdrawal';
@@ -47,12 +52,13 @@ export const AdminConsoleView: React.FC = () => {
 
   const loadData = async () => {
     try {
-      const [pr, wd, fr, pc, ad] = await Promise.all([
+      const [pr, wd, fr, pc, ad, cfg] = await Promise.all([
         api.getPendingProofs(),
         api.getPendingWithdrawals(),
         api.getFraudCases(),
         api.getPendingCampaigns(),
         api.getLedgerAudit(),
+        api.getAdminSettings(),
       ]);
 
       setProofs(pr);
@@ -60,8 +66,27 @@ export const AdminConsoleView: React.FC = () => {
       setFraudCases(fr);
       setPendingCampaigns(pc);
       setAudit(ad);
+      setReferralEnabled(Boolean(cfg.referralBonusEnabled));
+      setReferralBonusInput(Number(cfg.referralBonusAmount ?? 1.0).toFixed(2));
     } catch (err) {
       console.error('Failed to load admin data:', err);
+    }
+  };
+
+  const handleSaveReferralSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      setSavingSettings(true);
+      const res = await api.updateReferralSettings({
+        enabled: referralEnabled,
+        bonusAmount: parseFloat(referralBonusInput) || 0,
+      });
+      await refreshAuthConfig();
+      setBanner({ type: 'success', text: res.message });
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err.message });
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -247,6 +272,7 @@ export const AdminConsoleView: React.FC = () => {
           { id: 'fraud', label: `Risk Queue (${fraudCases.length})` },
           { id: 'campaigns', label: `Campaigns (${pendingCampaigns.length})` },
           { id: 'audit', label: 'Balance Sheet' },
+          { id: 'settings', label: 'Settings' },
           { id: 'monitor', label: 'Monitor' },
         ].map((t) => (
           <button
@@ -588,6 +614,69 @@ export const AdminConsoleView: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {activeTab === 'settings' && (
+          <form onSubmit={handleSaveReferralSettings} className="space-y-5 max-w-xl">
+            <div>
+              <h2 className="text-sm font-semibold text-white">Referral Program Settings</h2>
+              <p className="text-xs text-zinc-400 mt-0.5 leading-relaxed">
+                Referral signups and counts are always tracked on user profiles. Enable USDT referral bonuses below only when your team is ready to reward inviters from platform fee revenue.
+              </p>
+            </div>
+
+            <div className="p-4 bg-[#0E1015] border border-white/[0.07] rounded-xl space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-xs font-semibold text-zinc-100 block">
+                    Pay USDT Referral Bonuses
+                  </span>
+                  <span className="text-[11px] text-zinc-400 block mt-0.5">
+                    {referralEnabled
+                      ? 'Active — referrers earn USDT when an invited user finishes their 1st quest.'
+                      : 'Off — referrals are counted only, zero USDT bonus paid.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={referralEnabled}
+                  onClick={() => setReferralEnabled((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition shrink-0 ${
+                    referralEnabled
+                      ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                      : 'bg-white/[0.04] border-white/[0.08] text-zinc-400'
+                  }`}
+                >
+                  {referralEnabled ? 'Enabled' : 'Disabled'}
+                </button>
+              </div>
+
+              <div>
+                <label htmlFor="admin-referral-bonus" className="block text-xs font-medium text-zinc-300 mb-1.5">
+                  Bonus Amount per Invited Friend (USDT)
+                </label>
+                <input
+                  id="admin-referral-bonus"
+                  type="number"
+                  step="0.10"
+                  min="0"
+                  max="100"
+                  value={referralBonusInput}
+                  onChange={(e) => setReferralBonusInput(e.target.value)}
+                  className="w-full bg-[#13151B] border border-white/[0.08] rounded-xl p-2.5 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-[#3390EC]"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="py-2.5 px-4 bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 rounded-xl text-xs font-semibold min-h-[40px]"
+            >
+              {savingSettings ? 'Saving...' : 'Save Referral Settings'}
+            </button>
+          </form>
         )}
 
         {activeTab === 'monitor' && <MonitorView embedded />}
