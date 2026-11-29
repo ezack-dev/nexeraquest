@@ -127,16 +127,16 @@ export const ProjectPortalView: React.FC = () => {
   return (
     <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 sm:p-6 bg-[#13151B] border border-white/[0.08] rounded-2xl">
+      <div className="nq-card flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 sm:p-6">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#3390EC]/15 text-[#3390EC] border border-[#3390EC]/25 flex items-center justify-center font-bold text-sm shrink-0">
+          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#2D8CFF]/20 to-[#20E3B2]/15 text-[#38BDF8] border border-[#38BDF8]/30 flex items-center justify-center font-display font-bold text-sm shrink-0 shadow-[0_0_20px_-6px_rgba(56,189,248,0.45)]">
             {sponsorInitials}
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-semibold text-white tracking-[-0.02em]">
+            <h1 className="font-display text-lg sm:text-xl font-bold text-white tracking-[-0.02em]">
               Sponsor Dashboard
             </h1>
-            <p className="text-[13px] text-zinc-400 mt-0.5">
+            <p className="text-[13px] text-slate-400 mt-0.5">
               Launch pre-funded campaigns, monitor completion, and export participants.
             </p>
           </div>
@@ -156,7 +156,7 @@ export const ProjectPortalView: React.FC = () => {
                   const chosen = projects.find((p) => p.id === e.target.value);
                   if (chosen) setSelectedProject({ id: chosen.id, name: chosen.name });
                 }}
-                className="w-full sm:w-auto bg-[#0E1015] border border-white/[0.09] rounded-xl px-3.5 py-2.5 text-[13px] font-medium text-zinc-100 focus:outline-none focus:border-[#3390EC] min-h-[42px]"
+                className="w-full sm:w-auto bg-[#07090F] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-[13px] font-medium text-slate-100 focus:outline-none focus:border-[#38BDF8] min-h-[42px] transition-colors"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -169,9 +169,9 @@ export const ProjectPortalView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowSponsorModal(true)}
-            className="py-2.5 px-3.5 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 font-medium rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
+            className="nq-btn-secondary py-2.5 px-3.5 font-medium rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 text-[#38BDF8]" />
             <span>Add Sponsor</span>
           </button>
           <button
@@ -183,7 +183,7 @@ export const ProjectPortalView: React.FC = () => {
                 setShowCreateModal(true);
               }
             }}
-            className="py-2.5 px-4 bg-white hover:bg-zinc-200 text-zinc-950 font-semibold rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
+            className="nq-btn-primary py-2.5 px-4 font-semibold rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
           >
             <Plus className="w-4 h-4" />
             <span>New Campaign</span>
@@ -196,13 +196,13 @@ export const ProjectPortalView: React.FC = () => {
         <div
           className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-[13px] ${
             banner.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300'
+              ? 'bg-[#34F5BE]/10 border-[#34F5BE]/25 text-[#34F5BE]'
               : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
           }`}
         >
           <span className="flex items-center gap-2">
             {banner.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#34F5BE] shrink-0" />
             ) : (
               <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             )}
@@ -211,7 +211,7 @@ export const ProjectPortalView: React.FC = () => {
           <button
             type="button"
             onClick={() => setBanner(null)}
-            className="text-xs text-zinc-400 hover:text-white font-medium shrink-0"
+            className="text-xs text-slate-400 hover:text-white font-medium shrink-0"
           >
             Dismiss
           </button>
@@ -220,73 +220,73 @@ export const ProjectPortalView: React.FC = () => {
 
       {/* Telemetry KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="p-4 sm:p-5 bg-[#13151B] border border-white/[0.07] rounded-2xl">
-          <div className="flex items-center justify-between text-zinc-400 text-xs">
+        <div className="nq-card p-4 sm:p-5">
+          <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Verified Actions</span>
-            <Users className="w-4 h-4 text-[#3390EC] shrink-0" />
+            <Users className="w-4 h-4 text-[#38BDF8] shrink-0" />
           </div>
           <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums">
+            <span className="font-display text-xl sm:text-2xl font-bold text-white font-mono tabular-nums">
               {totalCompletedActions}
             </span>
-            <span className="text-xs text-zinc-500 font-mono tabular-nums">/ {totalTargetSlots}</span>
+            <span className="text-xs text-slate-500 font-mono tabular-nums">/ {totalTargetSlots}</span>
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 bg-[#13151B] border border-white/[0.07] rounded-2xl">
-          <div className="flex items-center justify-between text-zinc-400 text-xs">
+        <div className="nq-vault-card p-4 sm:p-5">
+          <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Active Escrow</span>
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <ShieldCheck className="w-4 h-4 text-[#34F5BE] shrink-0" />
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-bold text-emerald-400 font-mono tabular-nums">
+            <span className="font-display text-xl sm:text-2xl font-bold text-[#34F5BE] font-mono tabular-nums">
               ${activeEscrowLocked.toFixed(2)}
             </span>
-            <span className="text-xs text-zinc-500 font-mono">USDT</span>
+            <span className="text-xs text-slate-500 font-mono">USDT</span>
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 bg-[#13151B] border border-white/[0.07] rounded-2xl">
-          <div className="flex items-center justify-between text-zinc-400 text-xs">
+        <div className="nq-card p-4 sm:p-5">
+          <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Paid Out</span>
             <DollarSign className="w-4 h-4 text-amber-400 shrink-0" />
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-bold text-zinc-100 font-mono tabular-nums">
+            <span className="font-display text-xl sm:text-2xl font-bold text-slate-100 font-mono tabular-nums">
               ${totalBudgetSpent.toFixed(2)}
             </span>
-            <span className="text-xs text-zinc-500 font-mono">USDT</span>
+            <span className="text-xs text-slate-500 font-mono">USDT</span>
           </div>
         </div>
 
-        <div className="p-4 sm:p-5 bg-[#13151B] border border-white/[0.07] rounded-2xl">
-          <div className="flex items-center justify-between text-zinc-400 text-xs">
+        <div className="nq-card p-4 sm:p-5">
+          <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Live Campaigns</span>
-            <Activity className="w-4 h-4 text-zinc-300 shrink-0" />
+            <Activity className="w-4 h-4 text-[#38BDF8] shrink-0" />
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-bold text-white font-mono tabular-nums">
+            <span className="font-display text-xl sm:text-2xl font-bold text-white font-mono tabular-nums">
               {projectCampaigns.filter((c) => c.status === 'ACTIVE').length}
             </span>
-            <span className="text-xs text-zinc-500">active</span>
+            <span className="text-xs text-slate-500">active</span>
           </div>
         </div>
       </div>
 
       {/* Campaigns List */}
-      <div className="bg-[#13151B] border border-white/[0.07] rounded-2xl overflow-hidden">
+      <div className="nq-card overflow-hidden">
         <div className="px-5 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-sm sm:text-base font-semibold text-white">Campaigns</h2>
-          <div className="flex items-center gap-1 p-0.5 bg-[#0E1015] border border-white/[0.07] rounded-lg">
+          <h2 className="font-display text-sm sm:text-base font-bold text-white">Campaigns</h2>
+          <div className="flex items-center gap-1 p-1 nq-inset rounded-xl">
             {(['ALL', 'ACTIVE', 'CLOSED'] as const).map((status) => (
               <button
                 key={status}
                 type="button"
                 onClick={() => setStatusFilter(status)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition ${
+                className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
                   statusFilter === status
-                    ? 'bg-white/[0.1] text-white'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-gradient-to-r from-[#2D8CFF] to-[#38BDF8] text-[#05070C] font-semibold shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 {status === 'ALL' ? 'All' : status === 'ACTIVE' ? 'Active' : 'Closed'}
@@ -296,23 +296,23 @@ export const ProjectPortalView: React.FC = () => {
         </div>
 
         {loading ? (
-          <div className="p-12 text-center text-[13px] text-zinc-500">Loading campaigns...</div>
+          <div className="p-12 text-center text-[13px] text-slate-500">Loading campaigns...</div>
         ) : projects.length === 0 ? (
           <div className="p-12 text-center space-y-3">
-            <p className="text-[13px] text-zinc-400">
+            <p className="text-[13px] text-slate-400">
               No sponsor profiles registered yet. Add your first sponsor or partner project to publish quests.
             </p>
             <button
               type="button"
               onClick={() => setShowSponsorModal(true)}
-              className="px-4 py-2 bg-white hover:bg-zinc-200 text-zinc-950 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
+              className="nq-btn-primary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add First Sponsor</span>
             </button>
           </div>
         ) : visibleCampaigns.length === 0 ? (
-          <div className="p-12 text-center text-[13px] text-zinc-400">
+          <div className="p-12 text-center text-[13px] text-slate-400">
             No campaigns found in this view.
           </div>
         ) : (
@@ -326,39 +326,39 @@ export const ProjectPortalView: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                          <span className="text-[11px] text-zinc-400 capitalize">
+                          <span className="text-[11px] text-slate-400 capitalize">
                             {camp.category.toLowerCase()}
                           </span>
-                          <span className="text-zinc-600">·</span>
+                          <span className="text-slate-600">·</span>
                           <span
                             className={`text-[11px] font-medium ${
                               camp.status === 'ACTIVE'
-                                ? 'text-emerald-400'
+                                ? 'text-[#34F5BE]'
                                 : camp.status === 'CLOSED'
-                                ? 'text-zinc-500'
+                                ? 'text-slate-500'
                                 : 'text-amber-400'
                             }`}
                           >
                             {camp.status}
                           </span>
                         </div>
-                        <h3 className="text-sm font-semibold text-white break-words">{camp.title}</h3>
+                        <h3 className="font-display text-sm font-semibold text-white break-words">{camp.title}</h3>
                       </div>
-                      <span className="font-mono font-semibold text-emerald-400 text-xs tabular-nums shrink-0">
+                      <span className="nq-reward-pill text-xs font-mono font-semibold tabular-nums shrink-0 px-2.5 py-0.5 rounded-full">
                         ${camp.rewardPerAction.toFixed(2)}
                       </span>
                     </div>
 
                     <div className="space-y-1.5">
-                      <div className="flex justify-between text-xs font-mono text-zinc-400 tabular-nums">
+                      <div className="flex justify-between text-xs font-mono text-slate-400 tabular-nums">
                         <span>
                           {camp.completedSlots} / {camp.targetSlots} completed
                         </span>
                         <span>${camp.rewardPool.toFixed(2)} pool</span>
                       </div>
-                      <div className="w-full bg-white/[0.05] h-1.5 rounded-full overflow-hidden">
+                      <div className="w-full bg-white/[0.06] h-1.5 rounded-full overflow-hidden">
                         <div
-                          className="bg-[#3390EC] h-full rounded-full"
+                          className="bg-gradient-to-r from-[#2D8CFF] to-[#20E3B2] h-full rounded-full transition-all duration-300"
                           style={{ width: `${fillPct}%` }}
                         />
                       </div>
@@ -368,16 +368,16 @@ export const ProjectPortalView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setExportCampaign(camp)}
-                        className="flex-1 py-2 px-3 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
+                        className="nq-btn-secondary flex-1 py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
                         <span>Export</span>
                       </button>
                       {camp.status === 'ACTIVE' && (
                         <button
                           type="button"
                           onClick={() => setConfirmCloseTarget(camp)}
-                          className="flex-1 py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl text-xs font-medium min-h-[38px]"
+                          className="flex-1 py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl text-xs font-medium min-h-[38px] transition-colors"
                         >
                           Close & Refund
                         </button>
@@ -391,7 +391,7 @@ export const ProjectPortalView: React.FC = () => {
             {/* Desktop Table */}
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-[13px]">
-                <thead className="bg-[#0E1015] text-zinc-400 text-xs border-b border-white/[0.07]">
+                <thead className="bg-[#07090F] text-slate-400 text-xs border-b border-white/[0.07]">
                   <tr>
                     <th className="p-4 font-medium">Campaign</th>
                     <th className="p-4 font-medium">Category</th>
@@ -402,43 +402,43 @@ export const ProjectPortalView: React.FC = () => {
                     <th className="p-4 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-white/[0.06] text-zinc-300">
+                <tbody className="divide-y divide-white/[0.06] text-slate-300">
                   {visibleCampaigns.map((camp) => {
                     const fillPct = Math.min(100, (camp.completedSlots / camp.targetSlots) * 100);
 
                     return (
-                      <tr key={camp.id} className="hover:bg-white/[0.02] transition">
-                        <td className="p-4 font-medium text-white max-w-xs truncate">{camp.title}</td>
-                        <td className="p-4 text-xs text-zinc-400 capitalize">
+                      <tr key={camp.id} className="hover:bg-white/[0.025] transition-colors">
+                        <td className="p-4 font-display font-medium text-white max-w-xs truncate">{camp.title}</td>
+                        <td className="p-4 text-xs text-slate-400 capitalize">
                           {camp.category.toLowerCase()}
                         </td>
-                        <td className="p-4 font-mono font-medium text-emerald-400 tabular-nums">
+                        <td className="p-4 font-mono font-semibold text-[#34F5BE] tabular-nums">
                           {camp.rewardPerAction.toFixed(2)} USDT
                         </td>
                         <td className="p-4">
                           <div className="space-y-1.5 w-32">
-                            <div className="flex justify-between text-[11px] font-mono text-zinc-400 tabular-nums">
+                            <div className="flex justify-between text-[11px] font-mono text-slate-400 tabular-nums">
                               <span>{camp.completedSlots}</span>
                               <span>{camp.targetSlots}</span>
                             </div>
-                            <div className="w-full bg-white/[0.05] h-1.5 rounded-full overflow-hidden">
+                            <div className="w-full bg-white/[0.06] h-1.5 rounded-full overflow-hidden">
                               <div
-                                className="bg-[#3390EC] h-full rounded-full"
+                                className="bg-gradient-to-r from-[#2D8CFF] to-[#20E3B2] h-full rounded-full transition-all duration-300"
                                 style={{ width: `${fillPct}%` }}
                               />
                             </div>
                           </div>
                         </td>
-                        <td className="p-4 font-mono text-zinc-200 tabular-nums">
+                        <td className="p-4 font-mono text-slate-200 tabular-nums">
                           ${camp.rewardPool.toFixed(2)}
                         </td>
                         <td className="p-4">
                           <span
-                            className={`px-2 py-0.5 rounded-md text-[11px] font-medium border ${
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
                               camp.status === 'ACTIVE'
-                                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                ? 'bg-[#34F5BE]/10 text-[#34F5BE] border-[#34F5BE]/20'
                                 : camp.status === 'CLOSED'
-                                ? 'bg-white/[0.04] text-zinc-400 border-white/[0.08]'
+                                ? 'bg-white/[0.04] text-slate-400 border-white/[0.08]'
                                 : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
                             }`}
                           >
@@ -449,9 +449,9 @@ export const ProjectPortalView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setExportCampaign(camp)}
-                            className="px-2.5 py-1.5 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5"
+                            className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5"
                           >
-                            <Download className="w-3.5 h-3.5" />
+                            <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
                             <span>Export</span>
                           </button>
 
@@ -478,16 +478,16 @@ export const ProjectPortalView: React.FC = () => {
       {/* Inline Close Confirmation */}
       {confirmCloseTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06070B]/80 backdrop-blur-md"
           onClick={(e) => {
             if (e.target === e.currentTarget) setConfirmCloseTarget(null);
           }}
         >
-          <div className="w-full max-w-md bg-[#13151B] border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-            <h3 className="text-base font-semibold text-white">Close Campaign & Refund</h3>
-            <p className="text-[13px] text-zinc-400 leading-relaxed">
-              Closing <strong className="text-zinc-200">{confirmCloseTarget.title}</strong> stops new claims and refunds{' '}
-              <strong className="text-emerald-400 font-mono tabular-nums">
+          <div className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <h3 className="font-display text-base font-bold text-white">Close Campaign & Refund</h3>
+            <p className="text-[13px] text-slate-400 leading-relaxed">
+              Closing <strong className="text-slate-200">{confirmCloseTarget.title}</strong> stops new claims and refunds{' '}
+              <strong className="text-[#34F5BE] font-mono tabular-nums">
                 $
                 {(
                   Math.max(0, confirmCloseTarget.targetSlots - confirmCloseTarget.completedSlots) *
@@ -501,7 +501,7 @@ export const ProjectPortalView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setConfirmCloseTarget(null)}
-                className="flex-1 py-2.5 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 rounded-xl text-xs font-medium min-h-[42px]"
+                className="nq-btn-secondary flex-1 py-2.5 rounded-xl text-xs font-medium min-h-[42px]"
               >
                 Cancel
               </button>
@@ -509,7 +509,7 @@ export const ProjectPortalView: React.FC = () => {
                 type="button"
                 disabled={closingId === confirmCloseTarget.id}
                 onClick={() => executeCloseCampaign(confirmCloseTarget)}
-                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold min-h-[42px]"
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold min-h-[42px] transition-colors"
               >
                 {closingId === confirmCloseTarget.id ? 'Closing...' : 'Confirm Close & Refund'}
               </button>
@@ -529,23 +529,23 @@ export const ProjectPortalView: React.FC = () => {
 
       {showSponsorModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06070B]/80 backdrop-blur-md"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowSponsorModal(false);
           }}
         >
           <form
             onSubmit={handleCreateSponsor}
-            className="w-full max-w-md bg-[#13151B] border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+            className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
           >
             <div>
-              <h3 className="text-base font-semibold text-white">Add Sponsor / Project</h3>
-              <p className="text-xs text-zinc-400 mt-0.5">
+              <h3 className="font-display text-base font-bold text-white">Add Sponsor / Project</h3>
+              <p className="text-xs text-slate-400 mt-0.5">
                 Register a brand or partner project so admins can publish quests under it.
               </p>
             </div>
             <div>
-              <label htmlFor="sponsor-name" className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label htmlFor="sponsor-name" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Sponsor Name
               </label>
               <input
@@ -555,11 +555,11 @@ export const ProjectPortalView: React.FC = () => {
                 placeholder="e.g. NexeraQuest or Partner DEX"
                 value={sponsorName}
                 onChange={(e) => setSponsorName(e.target.value)}
-                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
               />
             </div>
             <div>
-              <label htmlFor="sponsor-telegram" className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label htmlFor="sponsor-telegram" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Telegram Channel (Optional)
               </label>
               <input
@@ -568,11 +568,11 @@ export const ProjectPortalView: React.FC = () => {
                 placeholder="https://t.me/your_channel"
                 value={sponsorTelegram}
                 onChange={(e) => setSponsorTelegram(e.target.value)}
-                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
               />
             </div>
             <div>
-              <label htmlFor="sponsor-website" className="block text-xs font-medium text-zinc-300 mb-1.5">
+              <label htmlFor="sponsor-website" className="block text-xs font-medium text-slate-300 mb-1.5">
                 Website (Optional)
               </label>
               <input
@@ -581,21 +581,21 @@ export const ProjectPortalView: React.FC = () => {
                 placeholder="https://example.com"
                 value={sponsorWebsite}
                 onChange={(e) => setSponsorWebsite(e.target.value)}
-                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
               />
             </div>
             <div className="flex items-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setShowSponsorModal(false)}
-                className="flex-1 py-2.5 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 rounded-xl text-xs font-medium min-h-[42px]"
+                className="nq-btn-secondary flex-1 py-2.5 rounded-xl text-xs font-medium min-h-[42px]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={creatingSponsor}
-                className="flex-1 py-2.5 bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 rounded-xl text-xs font-semibold min-h-[42px]"
+                className="nq-btn-primary flex-1 py-2.5 disabled:opacity-50 rounded-xl text-xs font-semibold min-h-[42px]"
               >
                 {creatingSponsor ? 'Saving...' : 'Create Sponsor'}
               </button>

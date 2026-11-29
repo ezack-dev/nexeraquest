@@ -36,12 +36,12 @@ export const AdminPasscodeForm: React.FC<AdminPasscodeFormProps> = ({ onSuccess 
           <span>{error}</span>
         </div>
       )}
-      <label htmlFor="admin-passcode-input" className="block text-xs font-medium text-zinc-300">
+      <label htmlFor="admin-passcode-input" className="block text-xs font-medium text-slate-300">
         Admin Operator Passcode
       </label>
       <div className="flex items-center gap-2">
         <div className="relative flex-1 min-w-0">
-          <KeyRound className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <KeyRound className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             id="admin-passcode-input"
             type="password"
@@ -49,13 +49,13 @@ export const AdminPasscodeForm: React.FC<AdminPasscodeFormProps> = ({ onSuccess 
             value={passcode}
             onChange={(e) => setPasscode(e.target.value)}
             placeholder="Enter ADMIN_PASSCODE..."
-            className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl pl-8 pr-3 py-2 text-[13px] text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+            className="w-full nq-inset rounded-xl pl-8 pr-3 py-2 text-[13px] text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8]"
           />
         </div>
         <button
           type="submit"
           disabled={submitting}
-          className="px-4 py-2 bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 rounded-xl text-xs font-semibold shrink-0 min-h-[38px]"
+          className="px-4 py-2 nq-btn-primary disabled:opacity-50 rounded-xl text-xs font-semibold shrink-0 min-h-[38px]"
         >
           {submitting ? '...' : 'Unlock'}
         </button>

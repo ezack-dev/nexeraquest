@@ -39,7 +39,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
         alt={displayName}
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
-        className={`${sizeClass} ${roundedClass} object-cover bg-[#191C24] border border-white/[0.1] shrink-0`}
+        className={`${sizeClass} ${roundedClass} object-cover bg-[#131824] border border-white/[0.15] shrink-0`}
       />
     );
   }
@@ -47,7 +47,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   return (
     <div
       aria-hidden="true"
-      className={`${sizeClass} ${roundedClass} bg-[#191C24] border border-white/[0.1] flex items-center justify-center font-semibold text-zinc-100 shrink-0 ${textClass}`}
+      className={`${sizeClass} ${roundedClass} bg-gradient-to-br from-[#1C2538] to-[#111520] border border-white/[0.12] flex items-center justify-center font-display font-semibold text-slate-100 shrink-0 ${textClass}`}
     >
       {getInitials(user)}
     </div>

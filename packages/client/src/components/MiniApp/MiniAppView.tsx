@@ -16,7 +16,7 @@ export const MiniAppView: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-lg mx-auto min-h-[calc(100vh-6rem)] md:min-h-[calc(100vh-3.5rem)] flex flex-col px-4 pt-4 pb-28">
+    <div className="max-w-5xl mx-auto min-h-[calc(100vh-5rem)] flex flex-col px-3.5 sm:px-6 pt-5 pb-28">
       <div className="flex-1">
         {activeTab === 'discover' && <DiscoverTab />}
         {activeTab === 'tasks' && <MyTasksTab />}
@@ -24,12 +24,12 @@ export const MiniAppView: React.FC = () => {
         {activeTab === 'profile' && <ProfileTab />}
       </div>
 
-      {/* Fixed Bottom Navigation */}
+      {/* Floating Glass Protocol Dock */}
       <nav
         aria-label="Contributor navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 bg-[#0A0B0E]/92 backdrop-blur-xl border-t border-white/[0.07]"
+        className="fixed bottom-3 left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-md z-30 pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="max-w-lg mx-auto grid grid-cols-4 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        <div className="grid grid-cols-4 gap-1 p-1.5 rounded-2xl bg-[#0D1119]/90 backdrop-blur-2xl border border-white/[0.1] shadow-[0_18px_40px_-10px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.08)]">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -38,13 +38,14 @@ export const MiniAppView: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition-colors min-h-[48px] ${
-                  active ? 'text-white font-semibold' : 'text-zinc-500 hover:text-zinc-300'
+                className={`relative flex flex-col items-center justify-center gap-1 py-2 rounded-xl transition-all min-h-[48px] ${
+                  active
+                    ? 'bg-[#2D8CFF]/14 text-white border border-[#2D8CFF]/30 shadow-[inset_0_1px_0_rgba(125,194,255,0.18)]'
+                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
                 }`}
               >
-                {active && <span className="absolute top-0 w-5 h-0.5 rounded-full bg-[#3390EC]" />}
-                <Icon className={`w-[19px] h-[19px] ${active ? 'text-[#3390EC]' : ''}`} />
-                <span className="text-[11px] tracking-tight">{item.label}</span>
+                <Icon className={`w-[18px] h-[18px] ${active ? 'text-[#38BDF8]' : ''}`} />
+                <span className="text-[11px] font-medium tracking-tight">{item.label}</span>
               </button>
             );
           })}

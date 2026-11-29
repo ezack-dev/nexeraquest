@@ -3,7 +3,16 @@ import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../api.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
 import { buildExplorerTxUrl, connectBrowserEvmWallet } from '../../utils/walletPayments.js';
-import { Wallet, ArrowUpRight, Clock, CheckCircle2, ShieldCheck, X, AlertCircle, ExternalLink } from 'lucide-react';
+import {
+  Wallet,
+  ArrowUpRight,
+  Clock,
+  CheckCircle2,
+  ShieldCheck,
+  X,
+  AlertCircle,
+  ExternalLink,
+} from 'lucide-react';
 
 export const WalletTab: React.FC = () => {
   const { user, balance, refreshUser, loading: authLoading } = useAuth();
@@ -106,149 +115,158 @@ export const WalletTab: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h2 className="text-lg font-semibold text-white tracking-[-0.02em]">Wallet</h2>
-        <p className="text-[13px] text-zinc-400">Your earnings and crypto payouts</p>
+        <h2 className="text-xl font-display font-bold text-white tracking-[-0.03em]">Treasury Wallet</h2>
+        <p className="text-[13px] text-slate-400 mt-0.5">Liquid USDT rewards and non-custodial payouts</p>
       </div>
 
-      {/* Fintech Balance Card */}
-      <div className="p-5 bg-[#13151B] border border-white/[0.08] rounded-2xl space-y-5">
-        <div className="flex items-center justify-between text-xs text-zinc-400">
-          <span className="flex items-center gap-1.5 font-medium">
-            <Wallet className="w-4 h-4 text-[#3390EC]" />
-            <span>Available Balance</span>
-          </span>
-          <span className="text-[11px] font-medium text-emerald-400">Guaranteed Payout</span>
-        </div>
-
-        <div>
-          <div className="flex items-baseline gap-2">
-            <span className="text-3xl font-bold text-white font-mono tracking-tight tabular-nums">
-              ${balance?.available?.toFixed(2) ?? '0.00'}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left: Metallic Protocol Vault Card */}
+        <div className="lg:col-span-5 p-5 sm:p-6 nq-vault-card rounded-2xl space-y-5">
+          <div className="flex items-center justify-between text-xs text-slate-300">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Wallet className="w-4 h-4 text-[#38BDF8]" />
+              <span>Available Balance</span>
             </span>
-            <span className="text-xs font-mono font-medium text-zinc-400">USDT</span>
+            <span className="text-[11px] font-mono font-medium px-2 py-0.5 rounded-md nq-reward-pill">
+              Non-Custodial
+            </span>
           </div>
-          <p className="text-xs text-zinc-400 mt-1">
-            Lifetime earnings:{' '}
-            <span className="text-zinc-200 font-mono tabular-nums">
-              ${balance?.totalEarnings?.toFixed(2) ?? '0.00'} USDT
-            </span>
-          </p>
-        </div>
 
-        <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/[0.06]">
-          <div className="p-3 bg-[#0E1015] rounded-xl border border-white/[0.06]">
-            <span className="text-[11px] text-zinc-500 block">Pending</span>
-            <p className="text-sm font-semibold text-amber-400 font-mono tabular-nums mt-0.5">
-              ${balance?.pending?.toFixed(2) ?? '0.00'}
+          <div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-3xl sm:text-4xl font-display font-bold text-white tracking-[-0.03em] tabular-nums">
+                ${balance?.available?.toFixed(2) ?? '0.00'}
+              </span>
+              <span className="text-xs font-mono font-semibold text-[#34F5BE]">USDT</span>
+            </div>
+            <p className="text-xs text-slate-400 mt-1.5">
+              Lifetime earnings:{' '}
+              <span className="text-slate-200 font-mono tabular-nums">
+                ${balance?.totalEarnings?.toFixed(2) ?? '0.00'} USDT
+              </span>
             </p>
           </div>
-          <div className="p-3 bg-[#0E1015] rounded-xl border border-white/[0.06]">
-            <span className="text-[11px] text-zinc-500 block">Withdrawn</span>
-            <p className="text-sm font-semibold text-emerald-400 font-mono tabular-nums mt-0.5">
-              ${balance?.withdrawn?.toFixed(2) ?? '0.00'}
-            </p>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-3 border-t border-white/[0.08]">
+            <div className="p-3 nq-inset rounded-xl">
+              <span className="text-[11px] text-slate-400 block">Pending Payout</span>
+              <p className="text-sm font-display font-semibold text-amber-300 font-mono tabular-nums mt-0.5">
+                ${balance?.pending?.toFixed(2) ?? '0.00'}
+              </p>
+            </div>
+            <div className="p-3 nq-inset rounded-xl">
+              <span className="text-[11px] text-slate-400 block">Settled</span>
+              <p className="text-sm font-display font-semibold text-[#34F5BE] font-mono tabular-nums mt-0.5">
+                ${balance?.withdrawn?.toFixed(2) ?? '0.00'}
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowWithdrawModal(true)}
+            disabled={!balance || balance.available < 0.5}
+            className="w-full py-3 px-4 nq-btn-mint disabled:opacity-40 font-semibold rounded-xl text-sm flex items-center justify-center gap-1.5 min-h-[46px]"
+          >
+            <span>Withdraw USDT</span>
+            <ArrowUpRight className="w-4 h-4" />
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowWithdrawModal(true)}
-          disabled={!balance || balance.available < 0.5}
-          className="w-full py-3 px-4 bg-white hover:bg-zinc-200 disabled:opacity-40 disabled:hover:bg-white text-zinc-950 font-semibold rounded-xl transition text-sm flex items-center justify-center gap-1.5 min-h-[46px]"
-        >
-          <span>Withdraw Funds</span>
-          <ArrowUpRight className="w-4 h-4" />
-        </button>
-      </div>
-
-      {/* Transactions */}
-      <div className="space-y-2.5">
-        <h3 className="text-xs font-semibold text-zinc-400 px-0.5">Transactions</h3>
-
-        {!balance?.ledgerEntries || balance.ledgerEntries.length === 0 ? (
-          <div className="p-6 bg-[#13151B] border border-white/[0.07] rounded-2xl text-center text-[13px] text-zinc-500">
-            No transactions yet. Complete a quest to earn USDT.
+        {/* Right: Transactions Ledger */}
+        <div className="lg:col-span-7 p-5 nq-card rounded-2xl space-y-3.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-display font-semibold text-white">Ledger Activity</h3>
+            <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+              {balance?.ledgerEntries?.length ?? 0} entries
+            </span>
           </div>
-        ) : (
-          <div className="space-y-2">
-            {balance.ledgerEntries.map((entry) => {
-              const isCredit = entry.direction === 'CREDIT';
-              const settledWd =
-                entry.type === 'WITHDRAWAL_SETTLED' && entry.referenceId
-                  ? balance.withdrawals?.find((w) => `withdrawal_${w.id}` === entry.referenceId)
-                  : undefined;
-              const explorerUrl =
-                settledWd?.txHash ? buildExplorerTxUrl(settledWd.network, settledWd.txHash) : null;
 
-              return (
-                <div
-                  key={entry.id}
-                  className="p-3.5 bg-[#13151B] border border-white/[0.07] rounded-xl flex items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
-                        isCredit
-                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                          : 'bg-white/[0.04] text-zinc-400 border-white/[0.07]'
-                      }`}
-                    >
-                      {isCredit ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-medium text-zinc-100 truncate">
-                        {formatEntryType(entry.type)}
-                      </p>
-                      <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                        <span className="truncate">{new Date(entry.timestamp).toLocaleString()}</span>
-                        {explorerUrl && (
-                          <a
-                            href={explorerUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 text-[#3390EC] hover:underline font-mono shrink-0"
-                          >
-                            <span>Tx</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
+          {!balance?.ledgerEntries || balance.ledgerEntries.length === 0 ? (
+            <div className="p-8 nq-inset rounded-xl text-center text-[13px] text-slate-500">
+              No transactions yet. Complete a quest to earn USDT.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {balance.ledgerEntries.map((entry) => {
+                const isCredit = entry.direction === 'CREDIT';
+                const settledWd =
+                  entry.type === 'WITHDRAWAL_SETTLED' && entry.referenceId
+                    ? balance.withdrawals?.find((w) => `withdrawal_${w.id}` === entry.referenceId)
+                    : undefined;
+                const explorerUrl =
+                  settledWd?.txHash ? buildExplorerTxUrl(settledWd.network, settledWd.txHash) : null;
+
+                return (
+                  <div
+                    key={entry.id}
+                    className="p-3.5 nq-inset rounded-xl flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
+                          isCredit
+                            ? 'bg-[#20E3B2]/10 text-[#34F5BE] border-[#20E3B2]/25'
+                            : 'bg-white/[0.04] text-slate-400 border-white/[0.08]'
+                        }`}
+                      >
+                        {isCredit ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-medium text-slate-100 truncate">
+                          {formatEntryType(entry.type)}
+                        </p>
+                        <div className="flex items-center gap-2 text-[11px] text-slate-500">
+                          <span className="truncate">{new Date(entry.timestamp).toLocaleString()}</span>
+                          {explorerUrl && (
+                            <a
+                              href={explorerUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 text-[#38BDF8] hover:underline font-mono shrink-0"
+                            >
+                              <span>Tx</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </a>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="text-right font-mono tabular-nums shrink-0 text-[13px]">
-                    <span className={`font-semibold ${isCredit ? 'text-emerald-400' : 'text-zinc-300'}`}>
-                      {isCredit ? '+' : '-'}${entry.amount.toFixed(2)}
-                    </span>
+                    <div className="text-right font-mono tabular-nums shrink-0 text-[13px]">
+                      <span className={`font-semibold ${isCredit ? 'text-[#34F5BE]' : 'text-slate-300'}`}>
+                        {isCredit ? '+' : '-'}${entry.amount.toFixed(2)}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Withdraw Modal */}
       {showWithdrawModal && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowWithdrawModal(false);
           }}
         >
-          <div className="relative w-full max-w-md bg-[#13151B] border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-            <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+          <div className="relative w-full max-w-md nq-card border-t sm:border border-white/[0.12] rounded-t-2xl sm:rounded-2xl overflow-hidden p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#3390EC]" />
-                <h3 className="text-base font-semibold text-white">Withdraw USDT</h3>
+                <ShieldCheck className="w-4 h-4 text-[#38BDF8]" />
+                <h3 className="text-base font-display font-semibold text-white">Withdraw USDT</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowWithdrawModal(false)}
                 aria-label="Close withdraw modal"
-                className="p-1.5 text-zinc-400 hover:text-white rounded-lg hover:bg-white/[0.06]"
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/[0.06]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -262,15 +280,15 @@ export const WalletTab: React.FC = () => {
             )}
 
             {withdrawSuccess && (
-              <div className="p-3 bg-emerald-500/10 border border-emerald-500/25 rounded-xl flex items-center gap-2 text-[13px] text-emerald-300">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="p-3 bg-[#20E3B2]/10 border border-[#20E3B2]/25 rounded-xl flex items-center gap-2 text-[13px] text-[#34F5BE]">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{withdrawSuccess}</span>
               </div>
             )}
 
             <form onSubmit={handleWithdraw} className="space-y-4 text-[13px]">
               <div>
-                <span className="block text-xs text-zinc-400 mb-1.5 font-medium">Network</span>
+                <span className="block text-xs text-slate-400 mb-1.5 font-medium">Settlement Network</span>
                 <div className="grid grid-cols-2 gap-2" role="group" aria-label="Settlement network">
                   {[
                     { id: 'TON', label: 'TON Network' },
@@ -282,8 +300,8 @@ export const WalletTab: React.FC = () => {
                       onClick={() => setNetwork(net.id)}
                       className={`py-2.5 px-3 rounded-xl border text-center font-medium transition min-h-[42px] text-xs ${
                         network === net.id
-                          ? 'bg-white text-zinc-950 border-white font-semibold'
-                          : 'bg-[#0E1015] text-zinc-400 border-white/[0.08] hover:text-zinc-200'
+                          ? 'bg-[#2D8CFF]/15 text-white border-[#2D8CFF]/45 font-semibold'
+                          : 'nq-inset text-slate-400 hover:text-slate-200'
                       }`}
                     >
                       {net.label}
@@ -293,14 +311,14 @@ export const WalletTab: React.FC = () => {
               </div>
 
               <div>
-                <div className="flex justify-between items-center text-xs text-zinc-400 mb-1.5">
+                <div className="flex justify-between items-center text-xs text-slate-400 mb-1.5">
                   <label htmlFor="withdraw-amount" className="font-medium">
                     Amount (USDT)
                   </label>
                   <button
                     type="button"
                     onClick={() => setWithdrawAmount((balance?.available ?? 0).toFixed(2))}
-                    className="font-mono text-[#3390EC] hover:underline tabular-nums"
+                    className="font-mono text-[#38BDF8] hover:underline tabular-nums"
                   >
                     Max: ${balance?.available?.toFixed(2)}
                   </button>
@@ -315,13 +333,13 @@ export const WalletTab: React.FC = () => {
                   value={withdrawAmount}
                   onChange={(e) => setWithdrawAmount(e.target.value)}
                   placeholder="0.50"
-                  className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-3 text-sm text-white font-mono tabular-nums placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+                  className="w-full nq-inset rounded-xl p-3 text-sm text-white font-mono tabular-nums placeholder-slate-600 focus:outline-none focus:border-[#38BDF8]"
                   required
                 />
               </div>
 
               <div>
-                <div className="flex items-center justify-between text-xs text-zinc-400 mb-1.5">
+                <div className="flex items-center justify-between text-xs text-slate-400 mb-1.5">
                   <label htmlFor="withdraw-address" className="font-medium">
                     Recipient Wallet Address
                   </label>
@@ -329,7 +347,7 @@ export const WalletTab: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleConnectEvmWallet}
-                      className="text-[#3390EC] hover:underline font-medium"
+                      className="text-[#38BDF8] hover:underline font-medium"
                     >
                       Use Connected Wallet
                     </button>
@@ -342,21 +360,21 @@ export const WalletTab: React.FC = () => {
                   value={destinationAddress}
                   onChange={(e) => setDestinationAddress(e.target.value)}
                   placeholder={network === 'TON' ? 'EQ... (TON Address)' : '0x... (Arbitrum Address)'}
-                  className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-3 text-xs text-white font-mono placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+                  className="w-full nq-inset rounded-xl p-3 text-xs text-white font-mono placeholder-slate-600 focus:outline-none focus:border-[#38BDF8]"
                   required
                 />
               </div>
 
-              <p className="text-xs text-zinc-500">
-                No withdrawal fees · Minimum 0.50 USDT · Sent directly to your address.
+              <p className="text-xs text-slate-500">
+                No withdrawal fees · Minimum 0.50 USDT · Settled directly on-chain.
               </p>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-xl transition flex items-center justify-center min-h-[46px]"
+                className="w-full py-3 nq-btn-mint disabled:opacity-50 font-semibold rounded-xl flex items-center justify-center min-h-[46px]"
               >
-                {submitting ? 'Submitting...' : 'Confirm Withdrawal'}
+                {submitting ? 'Submitting...' : 'Submit Withdrawal'}
               </button>
             </form>
           </div>

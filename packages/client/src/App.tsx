@@ -52,35 +52,35 @@ const AppShell: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0B0E] text-zinc-100 flex flex-col font-sans">
+    <div className="min-h-screen nq-canvas text-slate-100 flex flex-col font-sans">
       <Navbar currentSurface={standaloneMonitor ? 'admin' : surface} setSurface={handleSetSurface} />
       <main className="flex-1">
         {standaloneMonitor ? (
           <MonitorView onBackToApp={() => handleSetSurface('miniapp')} />
         ) : (adminRouteActive || surface === 'admin') && !user?.isAdmin ? (
           <div className="max-w-md mx-auto px-4 py-12">
-            <div className="p-6 bg-[#13151B] border border-white/[0.08] rounded-2xl space-y-5">
+            <div className="p-6 nq-card rounded-2xl space-y-5">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#3390EC]/15 border border-[#3390EC]/25 text-[#3390EC] flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-[#2D8CFF]/15 border border-[#2D8CFF]/30 text-[#38BDF8] flex items-center justify-center shrink-0">
                   <ShieldAlert className="w-5 h-5" />
                 </div>
                 <div>
-                  <h1 className="text-base font-semibold text-white">Admin Access</h1>
-                  <p className="text-xs text-zinc-400">
+                  <h1 className="text-base font-display font-semibold text-white">Admin Access</h1>
+                  <p className="text-xs text-slate-400">
                     Sign in with an authorized Telegram Admin account or enter your Admin Passcode.
                   </p>
                 </div>
               </div>
 
               {loading ? (
-                <p className="text-xs text-zinc-500">Checking session...</p>
+                <p className="text-xs text-slate-500">Checking session...</p>
               ) : (
                 <>
                   {authConfig.adminPasscodeEnabled ? (
                     <AdminPasscodeForm />
                   ) : (
-                    <div className="p-3 bg-[#0E1015] border border-white/[0.07] rounded-xl text-xs text-zinc-400 leading-relaxed">
-                      <span className="font-mono text-zinc-300">ADMIN_PASSCODE</span> is not currently enabled on this server. Sign in using one of your authorized Telegram Admin accounts.
+                    <div className="p-3.5 nq-inset rounded-xl text-xs text-slate-400 leading-relaxed">
+                      <span className="font-mono text-slate-200">ADMIN_PASSCODE</span> is not currently enabled on this server. Sign in using one of your authorized Telegram Admin accounts.
                     </div>
                   )}
 
@@ -88,7 +88,7 @@ const AppShell: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowLoginModal(true)}
-                      className="flex-1 py-2.5 px-3 bg-[#3390EC] hover:bg-[#2481CC] text-white rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 min-h-[40px]"
+                      className="flex-1 py-2.5 px-3 nq-btn-primary rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 min-h-[40px]"
                     >
                       <LogIn className="w-3.5 h-3.5" />
                       <span>Sign in with Telegram</span>
@@ -96,7 +96,7 @@ const AppShell: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleSetSurface('miniapp')}
-                      className="py-2.5 px-3 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.08] text-zinc-200 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 min-h-[40px]"
+                      className="py-2.5 px-3 nq-btn-secondary rounded-xl text-xs font-medium inline-flex items-center gap-1.5 min-h-[40px]"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>Quests</span>

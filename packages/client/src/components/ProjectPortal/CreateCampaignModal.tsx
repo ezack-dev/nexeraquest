@@ -74,22 +74,22 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06070B]/80 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-xl bg-[#13151B] border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="nq-card relative w-full max-w-xl rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div>
-            <h3 className="text-base font-semibold text-white">New Campaign</h3>
-            <p className="text-xs text-zinc-400">{projectName}</p>
+            <h3 className="font-display text-base font-bold text-white">New Campaign</h3>
+            <p className="text-xs text-slate-400">{projectName}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close campaign modal"
-            className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/[0.06] rounded-lg"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] rounded-lg transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -107,7 +107,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
           )}
 
           <div>
-            <label htmlFor="camp-title" className="block text-xs text-zinc-300 font-medium mb-1.5">
+            <label htmlFor="camp-title" className="block text-xs text-slate-300 font-medium mb-1.5">
               Campaign Title
             </label>
             <input
@@ -118,13 +118,13 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
               placeholder="e.g. Join TonVerse Official Channel"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+              className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="camp-category" className="block text-xs text-zinc-300 font-medium mb-1.5">
+              <label htmlFor="camp-category" className="block text-xs text-slate-300 font-medium mb-1.5">
                 Category
               </label>
               <select
@@ -132,7 +132,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                 name="category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-white focus:outline-none focus:border-[#3390EC]"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-white focus:outline-none focus:border-[#38BDF8] transition-colors"
               >
                 <option value="COMMUNITY">Community</option>
                 <option value="SOCIAL">Social</option>
@@ -142,7 +142,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
               </select>
             </div>
             <div>
-              <label htmlFor="camp-proof-type" className="block text-xs text-zinc-300 font-medium mb-1.5">
+              <label htmlFor="camp-proof-type" className="block text-xs text-slate-300 font-medium mb-1.5">
                 Verification Method
               </label>
               <select
@@ -150,7 +150,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                 name="proofType"
                 value={proofType}
                 onChange={(e) => setProofType(e.target.value)}
-                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-white focus:outline-none focus:border-[#3390EC]"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-white focus:outline-none focus:border-[#38BDF8] transition-colors"
               >
                 <option value="AUTOMATIC_MEMBERSHIP">Automatic Telegram Check</option>
                 <option value="LINK_SUBMISSION">URL / Social Link</option>
@@ -161,7 +161,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
           </div>
 
           <div>
-            <label htmlFor="camp-url" className="block text-xs text-zinc-300 font-medium mb-1.5">
+            <label htmlFor="camp-url" className="block text-xs text-slate-300 font-medium mb-1.5">
               Action URL (Optional)
             </label>
             <input
@@ -171,12 +171,12 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
               placeholder="https://t.me/your_channel or https://x.com/your_handle"
               value={externalUrl}
               onChange={(e) => setExternalUrl(e.target.value)}
-              className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+              className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
             />
           </div>
 
           <div>
-            <label htmlFor="camp-instructions" className="block text-xs text-zinc-300 font-medium mb-1.5">
+            <label htmlFor="camp-instructions" className="block text-xs text-slate-300 font-medium mb-1.5">
               Task Instructions
             </label>
             <textarea
@@ -187,13 +187,13 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
               placeholder="Clear steps for contributors to follow..."
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-white placeholder-zinc-600 focus:outline-none focus:border-[#3390EC]"
+              className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="camp-reward" className="block text-xs text-zinc-300 font-medium mb-1.5">
+              <label htmlFor="camp-reward" className="block text-xs text-slate-300 font-medium mb-1.5">
                 Reward per Completion (USDT)
               </label>
               <input
@@ -205,11 +205,11 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                 required
                 value={rewardPerAction}
                 onChange={(e) => setRewardPerAction(e.target.value)}
-                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-white font-mono tabular-nums focus:outline-none focus:border-[#3390EC]"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-white font-mono tabular-nums focus:outline-none focus:border-[#38BDF8] transition-colors"
               />
             </div>
             <div>
-              <label htmlFor="camp-slots" className="block text-xs text-zinc-300 font-medium mb-1.5">
+              <label htmlFor="camp-slots" className="block text-xs text-slate-300 font-medium mb-1.5">
                 Target Participants
               </label>
               <input
@@ -220,39 +220,39 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                 required
                 value={targetSlots}
                 onChange={(e) => setTargetSlots(e.target.value)}
-                className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-2.5 text-white font-mono tabular-nums focus:outline-none focus:border-[#3390EC]"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-white font-mono tabular-nums focus:outline-none focus:border-[#38BDF8] transition-colors"
               />
             </div>
           </div>
 
-          <div className="p-4 bg-[#0E1015] border border-white/[0.07] rounded-xl space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2 text-zinc-400">
+          <div className="nq-inset p-4 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2 text-slate-400">
               <span className="flex items-center gap-1.5">
-                <Calculator className="w-3.5 h-3.5 text-[#3390EC] shrink-0" />
+                <Calculator className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                 <span>
                   Reward Pool ({slots} × ${reward.toFixed(2)})
                 </span>
               </span>
-              <span className="font-mono tabular-nums text-zinc-200 shrink-0">
+              <span className="font-mono tabular-nums text-slate-200 shrink-0">
                 ${rewardPool.toFixed(2)} USDT
               </span>
             </div>
-            <div className="flex items-center justify-between gap-2 text-zinc-400">
+            <div className="flex items-center justify-between gap-2 text-slate-400">
               <span>Platform Fee (20%)</span>
-              <span className="font-mono tabular-nums text-zinc-200 shrink-0">
+              <span className="font-mono tabular-nums text-slate-200 shrink-0">
                 ${platformFee.toFixed(2)} USDT
               </span>
             </div>
             <div className="pt-2 border-t border-white/[0.07] flex items-center justify-between gap-2 font-semibold text-sm">
               <span className="text-white flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-[#34F5BE] shrink-0" />
                 <span>Total Deposit</span>
               </span>
-              <span className="font-mono tabular-nums text-emerald-400 shrink-0">
+              <span className="font-mono tabular-nums text-[#34F5BE] shrink-0">
                 ${totalCost.toFixed(2)} USDT
               </span>
             </div>
-            <p className="text-[11px] text-zinc-500">
+            <p className="text-[11px] text-slate-500">
               Unused reward funds are refundable anytime when you close the campaign.
             </p>
           </div>
@@ -260,7 +260,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-semibold rounded-xl transition flex items-center justify-center min-h-[46px]"
+            className="nq-btn-mint w-full py-3 disabled:opacity-50 font-semibold rounded-xl transition flex items-center justify-center min-h-[46px]"
           >
             {loading ? 'Publishing...' : `Deposit ${totalCost.toFixed(2)} USDT & Launch`}
           </button>

@@ -14,20 +14,20 @@ export const SignInPromptCard: React.FC<SignInPromptCardProps> = ({
   const { setShowLoginModal } = useAuth();
 
   return (
-    <div className="p-7 bg-[#13151B] border border-white/[0.08] rounded-2xl text-center space-y-3.5">
-      <div className="w-11 h-11 rounded-xl bg-[#3390EC]/10 border border-[#3390EC]/25 text-[#3390EC] mx-auto flex items-center justify-center">
-        <ShieldCheck className="w-5 h-5" />
+    <div className="max-w-md mx-auto p-7 nq-vault-card rounded-2xl text-center space-y-4">
+      <div className="w-12 h-12 rounded-2xl bg-[#2D8CFF]/15 border border-[#2D8CFF]/30 text-[#38BDF8] mx-auto flex items-center justify-center">
+        <ShieldCheck className="w-6 h-6" />
       </div>
-      <div className="space-y-1">
-        <h3 className="text-sm font-semibold text-white">{title}</h3>
-        <p className="text-xs text-zinc-400 max-w-xs mx-auto leading-relaxed">{description}</p>
+      <div className="space-y-1.5">
+        <h3 className="text-base font-display font-semibold text-white">{title}</h3>
+        <p className="text-xs text-slate-400 max-w-xs mx-auto leading-relaxed">{description}</p>
       </div>
       <button
         type="button"
         onClick={() => setShowLoginModal(true)}
-        className="px-4 py-2.5 bg-[#3390EC] hover:bg-[#2481CC] text-white rounded-xl text-xs font-semibold inline-flex items-center gap-2 transition min-h-[40px]"
+        className="px-5 py-2.5 nq-btn-primary rounded-xl text-xs font-semibold inline-flex items-center gap-2 min-h-[42px]"
       >
-        <LogIn className="w-3.5 h-3.5" />
+        <LogIn className="w-4 h-4" />
         <span>Sign in with Telegram</span>
       </button>
     </div>

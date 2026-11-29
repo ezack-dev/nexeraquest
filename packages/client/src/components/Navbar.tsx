@@ -2,7 +2,18 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext.js';
 import { TelegramLoginModal } from './TelegramLoginModal.js';
 import { UserAvatar } from './UserAvatar.js';
-import { Shield, User, Building2, ShieldAlert, Wallet, ChevronDown, Check, LogIn, LogOut, KeyRound } from 'lucide-react';
+import {
+  Shield,
+  Compass,
+  Building2,
+  ShieldAlert,
+  Wallet,
+  ChevronDown,
+  Check,
+  LogIn,
+  LogOut,
+  KeyRound,
+} from 'lucide-react';
 
 interface NavbarProps {
   currentSurface: 'miniapp' | 'portal' | 'admin';
@@ -10,16 +21,22 @@ interface NavbarProps {
 }
 
 const NexeraLogo: React.FC = () => (
-  <svg viewBox="0 0 24 24" className="w-[18px] h-[18px]" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className="w-[19px] h-[19px]" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <linearGradient id="nqHexGrad" x1="4" y1="2.5" x2="20" y2="21.5" gradientUnits="userSpaceOnUse">
+        <stop stopColor="#38BDF8" />
+        <stop offset="1" stopColor="#2D8CFF" />
+      </linearGradient>
+    </defs>
     <path
       d="M12 2.5L20 7.1V16.9L12 21.5L4 16.9V7.1L12 2.5Z"
-      stroke="#3390EC"
+      stroke="url(#nqHexGrad)"
       strokeWidth="1.9"
       strokeLinejoin="round"
     />
     <path
       d="M8.75 14.75V9.25L15.25 14.75V9.25"
-      stroke="#F4F4F5"
+      stroke="#F8FAFC"
       strokeWidth="1.9"
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -57,28 +74,28 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
   const isAdmin = Boolean(user?.isAdmin);
 
   const surfaceTabs = [
-    { id: 'miniapp' as const, label: 'Quests', fullLabel: 'Mini App', icon: User },
-    { id: 'portal' as const, label: 'Sponsors', fullLabel: 'Project Portal', icon: Building2 },
+    { id: 'miniapp' as const, label: 'Quests', fullLabel: 'Quest App', icon: Compass },
+    { id: 'portal' as const, label: 'Sponsors', fullLabel: 'Campaigns', icon: Building2 },
     { id: 'admin' as const, label: 'Admin', fullLabel: 'Admin Ops', icon: ShieldAlert },
   ];
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#0A0B0E]/85 backdrop-blur-xl border-b border-white/[0.07]">
+      <header className="sticky top-0 z-40 bg-[#06070B]/80 backdrop-blur-2xl border-b border-white/[0.07]">
         <div className="max-w-6xl mx-auto px-3.5 sm:px-6">
           {/* Primary Row */}
-          <div className="flex items-center justify-between h-14 gap-2">
+          <div className="flex items-center justify-between h-[60px] gap-2">
             {/* Brand */}
             <button
               type="button"
               onClick={() => setSurface('miniapp')}
-              className="flex items-center gap-2.5 text-left focus:outline-none shrink-0"
+              className="flex items-center gap-2.5 text-left focus:outline-none shrink-0 group"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#13151B] border border-white/[0.08] flex items-center justify-center">
+              <div className="w-8 h-8 rounded-xl nq-card flex items-center justify-center group-hover:border-[#38BDF8]/40 transition">
                 <NexeraLogo />
               </div>
-              <span className="font-semibold text-[15px] tracking-[-0.02em] text-white">
-                NexeraQuest
+              <span className="font-display font-bold text-[15px] tracking-[-0.03em] text-white">
+                Nexera<span className="text-[#38BDF8]">Quest</span>
               </span>
             </button>
 
@@ -86,7 +103,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
             {isAdmin && (
               <nav
                 aria-label="Workspace surface"
-                className="hidden md:flex items-center p-0.5 bg-[#13151B] rounded-lg border border-white/[0.07]"
+                className="hidden md:flex items-center p-1 nq-inset rounded-xl gap-0.5"
               >
                 {surfaceTabs.map((tab) => {
                   const Icon = tab.icon;
@@ -96,13 +113,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                       key={tab.id}
                       type="button"
                       onClick={() => setSurface(tab.id)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[13px] font-medium transition-colors ${
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all ${
                         active
-                          ? 'bg-white/[0.09] text-white'
-                          : 'text-zinc-400 hover:text-zinc-200'
+                          ? 'bg-[#2D8CFF]/15 text-white border border-[#2D8CFF]/30 shadow-[inset_0_1px_0_rgba(125,194,255,0.18)]'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
                       }`}
                     >
-                      <Icon className="w-3.5 h-3.5" />
+                      <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#38BDF8]' : ''}`} />
                       <span>{tab.fullLabel}</span>
                     </button>
                   );
@@ -114,14 +131,14 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
             <div className="flex items-center gap-2 shrink-0">
               {user && (
                 <div className="flex items-center gap-1.5 text-xs">
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#13151B] border border-white/[0.07] rounded-lg font-mono font-medium tabular-nums text-emerald-400">
-                    <Wallet className="w-3.5 h-3.5 text-emerald-400/80 shrink-0" />
+                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 nq-reward-pill rounded-xl font-mono font-semibold tabular-nums">
+                    <Wallet className="w-3.5 h-3.5 text-[#20E3B2] shrink-0" />
                     <span>${balance?.available?.toFixed(2) ?? '0.00'}</span>
-                    <span className="hidden sm:inline text-zinc-500 text-[11px]">USDT</span>
+                    <span className="hidden sm:inline text-[#34F5BE]/70 text-[10px]">USDT</span>
                   </div>
 
-                  <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 bg-[#13151B] border border-white/[0.07] rounded-lg text-zinc-300 text-xs tabular-nums">
-                    <Shield className="w-3.5 h-3.5 text-[#3390EC]" />
+                  <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 nq-card rounded-xl text-slate-200 text-xs tabular-nums">
+                    <Shield className="w-3.5 h-3.5 text-[#38BDF8]" />
                     <span className="font-mono text-[12px]">{user.trustScore}/100</span>
                   </div>
                 </div>
@@ -131,7 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                 <button
                   type="button"
                   onClick={() => setShowLoginModal(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-[#3390EC] hover:bg-[#2481CC] text-white rounded-lg text-xs font-semibold transition min-h-[34px]"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 nq-btn-primary rounded-xl text-xs font-semibold min-h-[36px]"
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
                   <span>Sign in</span>
@@ -143,7 +160,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                     onClick={() => setMenuOpen((prev) => !prev)}
                     aria-expanded={menuOpen}
                     aria-haspopup="menu"
-                    className="flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 bg-[#13151B] hover:bg-[#191C24] border border-white/[0.08] rounded-lg text-xs text-zinc-200 transition min-h-[34px]"
+                    className="flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 nq-card hover:border-white/[0.16] rounded-xl text-xs text-slate-200 transition min-h-[36px]"
                   >
                     <UserAvatar
                       user={user}
@@ -155,16 +172,16 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                       @{user.username || 'user'}
                     </span>
                     <ChevronDown
-                      className={`w-3.5 h-3.5 text-zinc-500 transition-transform ${menuOpen ? 'rotate-180' : ''}`}
+                      className={`w-3.5 h-3.5 text-slate-500 transition-transform ${menuOpen ? 'rotate-180' : ''}`}
                     />
                   </button>
 
                   {menuOpen && (
                     <div
                       role="menu"
-                      className="absolute right-0 mt-2 w-64 bg-[#13151B] border border-white/[0.1] rounded-xl shadow-2xl p-1.5 z-50"
+                      className="absolute right-0 mt-2 w-64 bg-[#0E121B]/95 backdrop-blur-2xl border border-white/[0.12] rounded-2xl shadow-[0_24px_48px_-12px_rgba(0,0,0,0.9),inset_0_1px_0_rgba(255,255,255,0.08)] p-1.5 z-50"
                     >
-                      <div className="px-2.5 py-2 mb-1 flex items-center gap-2.5 bg-[#0E1015] border border-white/[0.06] rounded-lg">
+                      <div className="px-2.5 py-2 mb-1.5 flex items-center gap-2.5 nq-inset rounded-xl">
                         <UserAvatar
                           user={user}
                           sizeClass="w-8 h-8"
@@ -172,18 +189,18 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                           textClass="text-xs"
                         />
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-semibold text-white truncate">
+                          <p className="text-xs font-display font-semibold text-white truncate">
                             {[user.firstName, user.lastName].filter(Boolean).join(' ') || user.username || 'Contributor'}
                           </p>
-                          <p className="text-[11px] text-zinc-400 font-mono truncate">
+                          <p className="text-[11px] text-slate-400 font-mono truncate">
                             @{user.username || 'user'}
                           </p>
                         </div>
                         <span
                           className={`font-mono text-[10px] px-1.5 py-0.5 rounded shrink-0 ${
                             authMode === 'demo'
-                              ? 'bg-white/[0.05] text-zinc-400'
-                              : 'bg-[#3390EC]/15 text-[#3390EC]'
+                              ? 'bg-white/[0.06] text-slate-400'
+                              : 'bg-[#2D8CFF]/15 text-[#38BDF8] border border-[#2D8CFF]/25'
                           }`}
                         >
                           {authMode === 'telegram_miniapp'
@@ -206,7 +223,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                             setMenuOpen(false);
                             setShowLoginModal(true);
                           }}
-                          className="w-full text-left px-2.5 py-2 mb-1 rounded-lg text-xs bg-[#3390EC] hover:bg-[#2481CC] text-white font-semibold flex items-center justify-center gap-2 transition"
+                          className="w-full text-left px-2.5 py-2 mb-1 rounded-xl text-xs nq-btn-primary font-semibold flex items-center justify-center gap-2"
                         >
                           <LogIn className="w-3.5 h-3.5 shrink-0" />
                           <span>Sign in with Telegram</span>
@@ -221,9 +238,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                             setMenuOpen(false);
                             openLoginModal({ focusPasscode: true });
                           }}
-                          className="w-full text-left px-2.5 py-2 mb-1 rounded-lg text-xs hover:bg-white/[0.05] text-zinc-200 font-medium flex items-center gap-2"
+                          className="w-full text-left px-2.5 py-2 mb-1 rounded-xl text-xs hover:bg-white/[0.06] text-slate-200 font-medium flex items-center gap-2"
                         >
-                          <KeyRound className="w-3.5 h-3.5 text-[#3390EC] shrink-0" />
+                          <KeyRound className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                           <span>Admin Passcode Sign-In</span>
                         </button>
                       )}
@@ -240,7 +257,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                             }
                             setMenuOpen(false);
                           }}
-                          className="w-full text-left px-2.5 py-2 mb-1 rounded-lg text-xs hover:bg-white/[0.05] text-zinc-300 font-medium flex items-center gap-2"
+                          className="w-full text-left px-2.5 py-2 mb-1 rounded-xl text-xs hover:bg-white/[0.06] text-slate-300 font-medium flex items-center gap-2"
                         >
                           <LogOut className="w-3.5 h-3.5 shrink-0" />
                           <span>
@@ -251,8 +268,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
 
                       {authConfig.demoModeEnabled && (
                         <>
-                          <div className="my-1 border-t border-white/[0.06]" />
-                          <p className="text-[11px] font-medium text-zinc-500 px-2.5 py-1">
+                          <div className="my-1 border-t border-white/[0.07]" />
+                          <p className="text-[11px] font-medium text-slate-500 px-2.5 py-1">
                             Switch Preview Account
                           </p>
                           <button
@@ -262,15 +279,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                               switchUser({ telegramId: '987654321', username: 'alex_web3', firstName: 'Alex' });
                               setMenuOpen(false);
                             }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg text-xs hover:bg-white/[0.05] text-zinc-200 flex items-center justify-between"
+                            className="w-full text-left px-2.5 py-2 rounded-xl text-xs hover:bg-white/[0.06] text-slate-200 flex items-center justify-between"
                           >
                             <span className="flex items-center gap-1.5">
                               {authMode === 'demo' && user?.username === 'alex_web3' && (
-                                <Check className="w-3.5 h-3.5 text-[#3390EC]" />
+                                <Check className="w-3.5 h-3.5 text-[#38BDF8]" />
                               )}
                               <span>@alex_web3</span>
                             </span>
-                            <span className="text-[11px] text-zinc-400 font-mono tabular-nums">Pioneer</span>
+                            <span className="text-[11px] text-slate-400 font-mono tabular-nums">Pioneer</span>
                           </button>
                           <button
                             type="button"
@@ -279,15 +296,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                               switchUser({ telegramId: '123456789', username: 'cryptosam', firstName: 'Sam' });
                               setMenuOpen(false);
                             }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg text-xs hover:bg-white/[0.05] text-zinc-200 flex items-center justify-between"
+                            className="w-full text-left px-2.5 py-2 rounded-xl text-xs hover:bg-white/[0.06] text-slate-200 flex items-center justify-between"
                           >
                             <span className="flex items-center gap-1.5">
                               {authMode === 'demo' && user?.username === 'cryptosam' && (
-                                <Check className="w-3.5 h-3.5 text-[#3390EC]" />
+                                <Check className="w-3.5 h-3.5 text-[#38BDF8]" />
                               )}
                               <span>@cryptosam</span>
                             </span>
-                            <span className="text-[11px] text-zinc-400 font-mono tabular-nums">Member</span>
+                            <span className="text-[11px] text-slate-400 font-mono tabular-nums">Member</span>
                           </button>
                           <button
                             type="button"
@@ -296,15 +313,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                               switchUser({ telegramId: 'demo_admin', username: 'admin_preview', firstName: 'Admin' });
                               setMenuOpen(false);
                             }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg text-xs hover:bg-white/[0.05] text-zinc-200 flex items-center justify-between"
+                            className="w-full text-left px-2.5 py-2 rounded-xl text-xs hover:bg-white/[0.06] text-slate-200 flex items-center justify-between"
                           >
                             <span className="flex items-center gap-1.5">
                               {authMode === 'demo' && user?.telegramId === 'demo_admin' && (
-                                <Check className="w-3.5 h-3.5 text-[#3390EC]" />
+                                <Check className="w-3.5 h-3.5 text-[#38BDF8]" />
                               )}
                               <span>@admin_preview</span>
                             </span>
-                            <span className="text-[11px] text-[#3390EC] font-mono tabular-nums">Admin</span>
+                            <span className="text-[11px] text-[#38BDF8] font-mono tabular-nums">Admin</span>
                           </button>
                           <button
                             type="button"
@@ -317,7 +334,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                               });
                               setMenuOpen(false);
                             }}
-                            className="w-full text-left px-2.5 py-2 rounded-lg text-xs hover:bg-white/[0.05] text-[#3390EC] font-medium"
+                            className="w-full text-left px-2.5 py-2 rounded-xl text-xs hover:bg-white/[0.06] text-[#38BDF8] font-medium"
                           >
                             + New Contributor Account
                           </button>
@@ -332,7 +349,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
 
           {/* Mobile Compact Admin Surface Tabs */}
           {isAdmin && (
-            <nav aria-label="Mobile workspace surface" className="md:hidden grid grid-cols-3 gap-1 pb-2">
+            <nav aria-label="Mobile workspace surface" className="md:hidden grid grid-cols-3 gap-1 pb-2.5">
               {surfaceTabs.map((tab) => {
                 const Icon = tab.icon;
                 const active = currentSurface === tab.id;
@@ -341,13 +358,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                     key={tab.id}
                     type="button"
                     onClick={() => setSurface(tab.id)}
-                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors ${
+                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-medium transition-all ${
                       active
-                        ? 'bg-white/[0.09] text-white'
-                        : 'text-zinc-400 hover:text-zinc-200'
+                        ? 'bg-[#2D8CFF]/15 text-white border border-[#2D8CFF]/30'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
                     }`}
                   >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#38BDF8]' : ''}`} />
                     <span className="truncate">{tab.label}</span>
                   </button>
                 );

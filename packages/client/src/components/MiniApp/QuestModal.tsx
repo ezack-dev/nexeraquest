@@ -4,7 +4,17 @@ import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
 import { compressScreenshotFile } from '../../utils/imageCompression.js';
-import { X, ExternalLink, ShieldCheck, CheckCircle2, AlertCircle, Clock, ArrowRight, Upload, Trash2 } from 'lucide-react';
+import {
+  X,
+  ExternalLink,
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  ArrowRight,
+  Upload,
+  Trash2,
+} from 'lucide-react';
 
 interface QuestModalProps {
   campaign: Campaign;
@@ -13,7 +23,12 @@ interface QuestModalProps {
   onComplete: () => void;
 }
 
-export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, onClose, onComplete }) => {
+export const QuestModal: React.FC<QuestModalProps> = ({
+  campaign,
+  existingTask,
+  onClose,
+  onComplete,
+}) => {
   const { user, refreshUser, setShowLoginModal } = useAuth();
   const [taskInstance, setTaskInstance] = useState<TaskInstance | null>(existingTask || null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -71,9 +86,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
   };
 
   const baseUsed = Math.max(campaign.completedSlots, campaign.reservedSlots ?? campaign.completedSlots);
-  const effectiveCompleted = reservedLocally
-    ? Math.max(baseUsed, initialCompleted + 1)
-    : baseUsed;
+  const effectiveCompleted = reservedLocally ? Math.max(baseUsed, initialCompleted + 1) : baseUsed;
   const slotsRemaining = Math.max(0, campaign.targetSlots - effectiveCompleted);
 
   const alreadyApproved = existingTask?.status === 'APPROVED' && !successResult;
@@ -81,29 +94,29 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-lg bg-[#13151B] border-t sm:border border-white/[0.1] rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative w-full max-w-lg nq-card border-t sm:border border-white/[0.12] rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
-        <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between gap-2">
+        <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-medium text-zinc-400 truncate">
+            <span className="text-xs font-medium text-slate-300 truncate">
               {campaign.project?.name || 'Verified Sponsor'}
             </span>
-            <span className="text-zinc-600">·</span>
-            <span className="text-xs font-medium text-emerald-400 inline-flex items-center gap-1 shrink-0">
+            <span className="text-slate-600">·</span>
+            <span className="text-xs font-medium text-[#34F5BE] inline-flex items-center gap-1 shrink-0">
               <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Funded</span>
+              <span>Escrow Backed</span>
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close quest modal"
-            className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/[0.06] rounded-lg transition"
+            className="p-1.5 text-slate-400 hover:text-white hover:bg-white/[0.06] rounded-lg transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -112,23 +125,23 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
         {/* Content */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           <div>
-            <h2 className="text-lg font-semibold text-white tracking-[-0.02em] break-words">
+            <h2 className="text-lg font-display font-bold text-white tracking-[-0.02em] break-words">
               {campaign.title}
             </h2>
-            <p className="text-[13px] text-zinc-400 mt-1 leading-relaxed">{campaign.description}</p>
+            <p className="text-[13px] text-slate-400 mt-1.5 leading-relaxed">{campaign.description}</p>
           </div>
 
           {/* Reward & Availability */}
-          <div className="grid grid-cols-2 gap-3 p-3.5 bg-[#0E1015] border border-white/[0.07] rounded-xl">
+          <div className="grid grid-cols-2 gap-3 p-4 nq-inset rounded-xl">
             <div>
-              <span className="text-xs text-zinc-400 block">Reward</span>
-              <p className="text-base sm:text-lg font-semibold text-emerald-400 font-mono tabular-nums mt-0.5">
+              <span className="text-xs text-slate-400 block">Bounty Reward</span>
+              <p className="text-base sm:text-lg font-display font-bold text-[#34F5BE] font-mono tabular-nums mt-0.5">
                 +{campaign.rewardPerAction.toFixed(2)} USDT
               </p>
             </div>
             <div>
-              <span className="text-xs text-zinc-400 block">Remaining Spots</span>
-              <p className="text-base sm:text-lg font-semibold text-zinc-100 font-mono tabular-nums mt-0.5">
+              <span className="text-xs text-slate-400 block">Remaining Spots</span>
+              <p className="text-base sm:text-lg font-display font-bold text-white font-mono tabular-nums mt-0.5">
                 {slotsRemaining} / {campaign.targetSlots}
               </p>
             </div>
@@ -136,8 +149,10 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
 
           {/* Instructions */}
           <div>
-            <h3 className="text-xs font-semibold text-zinc-300 mb-2">How to Complete</h3>
-            <div className="p-3.5 bg-[#0E1015] border border-white/[0.07] rounded-xl text-[13px] text-zinc-300 leading-relaxed whitespace-pre-line break-words">
+            <h3 className="text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+              Task Instructions
+            </h3>
+            <div className="p-3.5 nq-inset rounded-xl text-[13px] text-slate-300 leading-relaxed whitespace-pre-line break-words">
               {campaign.instructions || campaign.description}
             </div>
           </div>
@@ -148,7 +163,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
               href={campaign.externalUrl}
               target="_blank"
               rel="noreferrer"
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#191C24] hover:bg-white/[0.09] border border-white/[0.1] rounded-xl text-[13px] font-medium text-[#3390EC] transition min-h-[44px]"
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 nq-btn-secondary rounded-xl text-[13px] font-medium text-[#38BDF8] min-h-[44px]"
             >
               <span>Open Task Link</span>
               <ExternalLink className="w-4 h-4" />
@@ -165,12 +180,12 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
 
           {/* Already Approved Receipt */}
           {alreadyApproved && (
-            <div className="p-4 bg-emerald-500/10 border border-emerald-500/25 rounded-xl space-y-1.5">
-              <div className="flex items-center gap-2 text-emerald-400 font-semibold text-sm">
+            <div className="p-4 bg-[#20E3B2]/10 border border-[#20E3B2]/25 rounded-xl space-y-2">
+              <div className="flex items-center gap-2 text-[#34F5BE] font-display font-semibold text-sm">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Quest Completed · +{campaign.rewardPerAction.toFixed(2)} USDT</span>
               </div>
-              <p className="text-xs text-zinc-300">
+              <p className="text-xs text-slate-300">
                 Your submission has been verified and credited to your balance.
               </p>
               {existingTask?.proof?.payload && (
@@ -183,12 +198,12 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
 
           {/* Already Submitted Pending Review */}
           {alreadySubmitted && (
-            <div className="p-4 bg-[#3390EC]/10 border border-[#3390EC]/25 rounded-xl space-y-1.5">
-              <div className="flex items-center gap-2 text-[#3390EC] font-semibold text-sm">
+            <div className="p-4 bg-[#2D8CFF]/10 border border-[#2D8CFF]/25 rounded-xl space-y-2">
+              <div className="flex items-center gap-2 text-[#38BDF8] font-display font-semibold text-sm">
                 <Clock className="w-4 h-4" />
                 <span>Submission Under Review</span>
               </div>
-              <p className="text-xs text-zinc-300">
+              <p className="text-xs text-slate-300">
                 Your proof is in queue. Your balance will update automatically once approved.
               </p>
               {existingTask?.proof?.payload && (
@@ -201,14 +216,14 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
 
           {/* Fresh Completion Confirmation */}
           {successResult && (
-            <div className="p-4 bg-emerald-500/10 border border-emerald-500/25 rounded-xl text-center space-y-2">
-              <div className="w-10 h-10 rounded-full bg-emerald-500/20 text-emerald-400 mx-auto flex items-center justify-center">
+            <div className="p-4 bg-[#20E3B2]/10 border border-[#20E3B2]/25 rounded-xl text-center space-y-2">
+              <div className="w-10 h-10 rounded-full bg-[#20E3B2]/20 text-[#34F5BE] mx-auto flex items-center justify-center">
                 <CheckCircle2 className="w-5 h-5" />
               </div>
-              <h4 className="text-sm font-semibold text-emerald-300">
-                {claimedLocally ? 'Reward Credited' : 'Proof Submitted'}
+              <h4 className="text-sm font-display font-semibold text-[#34F5BE]">
+                {claimedLocally ? 'Reward Credited' : 'Submitted for Review'}
               </h4>
-              <p className="text-[13px] text-zinc-300">{successResult}</p>
+              <p className="text-[13px] text-slate-300">{successResult}</p>
             </div>
           )}
 
@@ -222,7 +237,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                     onClose();
                     setShowLoginModal(true);
                   }}
-                  className="w-full py-3 px-4 bg-[#3390EC] hover:bg-[#2481CC] text-white font-semibold rounded-xl transition text-sm flex items-center justify-center gap-2 min-h-[46px]"
+                  className="w-full py-3 px-4 nq-btn-primary font-semibold rounded-xl text-sm flex items-center justify-center gap-2 min-h-[46px]"
                 >
                   <span>Sign in with Telegram to Start</span>
                   <ArrowRight className="w-4 h-4" />
@@ -232,7 +247,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                   type="button"
                   onClick={handleStartTask}
                   disabled={loading || slotsRemaining === 0}
-                  className="w-full py-3 px-4 bg-white hover:bg-zinc-200 disabled:opacity-40 text-zinc-950 font-semibold rounded-xl transition text-sm flex items-center justify-center gap-2 min-h-[46px]"
+                  className="w-full py-3 px-4 nq-btn-primary disabled:opacity-40 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 min-h-[46px]"
                 >
                   {loading ? (
                     <Clock className="w-4 h-4 animate-spin" />
@@ -247,23 +262,23 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                 </button>
               ) : (
                 <div className="space-y-3">
-                  <div className="p-3 bg-[#0E1015] border border-white/[0.07] rounded-xl text-xs text-zinc-300 flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#3390EC] shrink-0" />
+                  <div className="p-3 nq-inset rounded-xl text-xs text-slate-300 flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[#38BDF8] shrink-0" />
                     <span>Complete the steps above, then submit verification below.</span>
                   </div>
 
                   {campaign.proofType === 'SCREENSHOT_UPLOAD' ? (
                     <div className="space-y-2.5">
-                      <span className="block text-xs font-medium text-zinc-300">
+                      <span className="block text-xs font-medium text-slate-300">
                         Upload Screenshot Proof (PNG, JPEG, or WebP)
                       </span>
 
                       {proofPayload && proofPayload.startsWith('data:image/') ? (
-                        <div className="p-3 bg-[#0E1015] border border-white/[0.08] rounded-xl space-y-2.5">
+                        <div className="p-3 nq-inset rounded-xl space-y-2.5">
                           <img
                             src={proofPayload}
                             alt="Selected screenshot preview"
-                            className="max-h-48 w-auto mx-auto rounded-lg border border-white/[0.08] object-contain"
+                            className="max-h-48 w-auto mx-auto rounded-lg border border-white/[0.1] object-contain"
                           />
                           <button
                             type="button"
@@ -275,12 +290,12 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                           </button>
                         </div>
                       ) : (
-                        <label className="flex flex-col items-center justify-center gap-2 p-5 bg-[#0E1015] hover:bg-[#161922] border border-dashed border-white/[0.15] rounded-xl cursor-pointer transition text-center">
-                          <Upload className="w-5 h-5 text-[#3390EC]" />
-                          <span className="text-xs font-medium text-zinc-200">
+                        <label className="flex flex-col items-center justify-center gap-2 p-5 nq-inset hover:border-[#38BDF8]/40 border border-dashed border-white/[0.16] rounded-xl cursor-pointer transition text-center">
+                          <Upload className="w-5 h-5 text-[#38BDF8]" />
+                          <span className="text-xs font-medium text-slate-200">
                             Tap to select screenshot from your device
                           </span>
-                          <span className="text-[11px] text-zinc-500">
+                          <span className="text-[11px] text-slate-500">
                             Automatically compressed for fast upload
                           </span>
                           <input
@@ -306,7 +321,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                     <div>
                       <label
                         htmlFor="proof-payload-input"
-                        className="block text-xs font-medium text-zinc-300 mb-1.5"
+                        className="block text-xs font-medium text-slate-300 mb-1.5"
                       >
                         {campaign.proofType === 'LINK_SUBMISSION'
                           ? 'Your Post or Repost URL'
@@ -323,7 +338,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                             : 'Write your feedback here...'
                         }
                         rows={3}
-                        className="w-full bg-[#0E1015] border border-white/[0.08] rounded-xl p-3 text-[13px] text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-[#3390EC] transition"
+                        className="w-full nq-inset rounded-xl p-3 text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#38BDF8] transition"
                       />
                     </div>
                   ) : null}
@@ -335,7 +350,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({ campaign, existingTask, 
                       loading ||
                       (campaign.proofType === 'SCREENSHOT_UPLOAD' && !proofPayload.startsWith('data:image/'))
                     }
-                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold rounded-xl transition text-sm flex items-center justify-center gap-2 min-h-[46px]"
+                    className="w-full py-3 px-4 nq-btn-mint disabled:opacity-50 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 min-h-[46px]"
                   >
                     {loading ? (
                       <Clock className="w-4 h-4 animate-spin" />
