@@ -62,9 +62,19 @@ export const api = {
     }),
 
   // Campaigns
-  getCampaigns: (category?: string, search?: string, minReward?: number, status?: string, projectId?: string) => {
+  getCampaigns: (
+    category?: string,
+    search?: string,
+    minReward?: number,
+    status?: string,
+    projectId?: string,
+    proofType?: string,
+    sort?: string
+  ) => {
     const params = new URLSearchParams();
     if (category && category !== 'ALL') params.append('category', category);
+    if (proofType && proofType !== 'ALL') params.append('proofType', proofType);
+    if (sort && sort !== 'newest') params.append('sort', sort);
     if (search) params.append('search', search);
     if (minReward) params.append('minReward', minReward.toString());
     if (status) params.append('status', status);
@@ -110,6 +120,22 @@ export const api = {
       method: 'POST',
     }),
 
+  pauseCampaign: (id: string) =>
+    request<any>(`/campaigns/${id}/pause`, {
+      method: 'POST',
+    }),
+
+  resumeCampaign: (id: string) =>
+    request<any>(`/campaigns/${id}/resume`, {
+      method: 'POST',
+    }),
+
+  topUpCampaign: (id: string, additionalSlots: number, depositRef?: string) =>
+    request<any>(`/campaigns/${id}/topup`, {
+      method: 'POST',
+      body: JSON.stringify({ additionalSlots, depositRef }),
+    }),
+
   // Tasks
   startTask: (campaignId: string, userId: string) =>
     request<any>('/tasks/start', {
@@ -127,6 +153,8 @@ export const api = {
 
   // Contributor User
   getUserProfile: (userId: string) => request<any>(`/user/profile/${userId}`),
+
+  getLeaderboard: () => request<any[]>('/user/leaderboard'),
 
   getUserBalance: (userId: string) => request<any>(`/user/balance/${userId}`),
 
@@ -173,6 +201,19 @@ export const api = {
     }),
 
   getLedgerAudit: () => request<any>('/admin/ledger/audit'),
+  getAdminLedgerEntries: (limit = 200) => request<any[]>(`/admin/ledger/entries?limit=${limit}`),
+  getAdminUsers: (q?: string, status?: string) => {
+    const params = new URLSearchParams();
+    if (q) params.append('q', q);
+    if (status && status !== 'ALL') params.append('status', status);
+    return request<any[]>(`/admin/users?${params.toString()}`);
+  },
+  updateAdminUserStatus: (id: string, status: 'ACTIVE' | 'FROZEN' | 'SUSPENDED', reason?: string) =>
+    request<any>(`/admin/users/${id}/status`, {
+      method: 'POST',
+      body: JSON.stringify({ status, reason }),
+    }),
+  getAdminAuditEvents: (limit = 50) => request<any[]>(`/admin/audit-events?limit=${limit}`),
 
   getAdminSettings: () =>
     request<{ referralBonusEnabled: boolean; referralBonusAmount: number; updatedAt?: string }>(

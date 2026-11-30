@@ -5,6 +5,7 @@ import { CreateCampaignModal } from './CreateCampaignModal.js';
 import { ExportModal } from './ExportModal.js';
 import {
   Plus,
+  PlusCircle,
   Users,
   ShieldCheck,
   Download,
@@ -12,13 +13,15 @@ import {
   DollarSign,
   Activity,
   AlertCircle,
+  Pause,
+  Play,
 } from 'lucide-react';
 
 export const ProjectPortalView: React.FC = () => {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'CLOSED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PAUSED' | 'CLOSED'>('ALL');
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [showSponsorModal, setShowSponsorModal] = useState<boolean>(false);
   const [sponsorName, setSponsorName] = useState<string>('');
@@ -28,6 +31,10 @@ export const ProjectPortalView: React.FC = () => {
   const [exportCampaign, setExportCampaign] = useState<Campaign | null>(null);
   const [confirmCloseTarget, setConfirmCloseTarget] = useState<Campaign | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [topUpTarget, setTopUpTarget] = useState<Campaign | null>(null);
+  const [topUpSlotsInput, setTopUpSlotsInput] = useState<string>('25');
+  const [toppingUp, setToppingUp] = useState<boolean>(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedProject, setSelectedProject] = useState<{ id: string; name: string }>({
     id: '',
@@ -72,6 +79,43 @@ export const ProjectPortalView: React.FC = () => {
       setBanner({ type: 'error', text: err.message || 'Failed to close campaign' });
     } finally {
       setClosingId(null);
+    }
+  };
+
+  const handleTogglePause = async (camp: Campaign) => {
+    try {
+      setTogglingId(camp.id);
+      const res =
+        camp.status === 'ACTIVE'
+          ? await api.pauseCampaign(camp.id)
+          : await api.resumeCampaign(camp.id);
+      setBanner({ type: 'success', text: res.message });
+      await fetchCampaigns();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err.message || 'Failed to update campaign status' });
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const handleTopUpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!topUpTarget) return;
+    const slots = parseInt(topUpSlotsInput, 10);
+    if (!Number.isFinite(slots) || slots < 1) {
+      setBanner({ type: 'error', text: 'Enter at least 1 additional slot.' });
+      return;
+    }
+    try {
+      setToppingUp(true);
+      const res = await api.topUpCampaign(topUpTarget.id, slots);
+      setBanner({ type: 'success', text: res.message });
+      setTopUpTarget(null);
+      await fetchCampaigns();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err.message || 'Failed to top up campaign' });
+    } finally {
+      setToppingUp(false);
     }
   };
 
@@ -278,7 +322,7 @@ export const ProjectPortalView: React.FC = () => {
         <div className="px-5 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-sm sm:text-base font-bold text-white">Campaigns</h2>
           <div className="flex items-center gap-1 p-1 nq-inset rounded-xl">
-            {(['ALL', 'ACTIVE', 'CLOSED'] as const).map((status) => (
+            {(['ALL', 'ACTIVE', 'PAUSED', 'CLOSED'] as const).map((status) => (
               <button
                 key={status}
                 type="button"
@@ -289,7 +333,13 @@ export const ProjectPortalView: React.FC = () => {
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {status === 'ALL' ? 'All' : status === 'ACTIVE' ? 'Active' : 'Closed'}
+                {status === 'ALL'
+                  ? 'All'
+                  : status === 'ACTIVE'
+                  ? 'Active'
+                  : status === 'PAUSED'
+                  ? 'Paused'
+                  : 'Closed'}
               </button>
             ))}
           </div>
@@ -364,7 +414,7 @@ export const ProjectPortalView: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => setExportCampaign(camp)}
@@ -373,7 +423,40 @@ export const ProjectPortalView: React.FC = () => {
                         <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
                         <span>Export</span>
                       </button>
-                      {camp.status === 'ACTIVE' && (
+                      {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
+                        <button
+                          type="button"
+                          disabled={togglingId === camp.id}
+                          onClick={() => handleTogglePause(camp)}
+                          className="nq-btn-secondary flex-1 py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px] disabled:opacity-50"
+                        >
+                          {camp.status === 'ACTIVE' ? (
+                            <>
+                              <Pause className="w-3.5 h-3.5 text-amber-400" />
+                              <span>Pause</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="w-3.5 h-3.5 text-[#34F5BE]" />
+                              <span>Resume</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+                      {['ACTIVE', 'PAUSED', 'COMPLETED'].includes(camp.status) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTopUpSlotsInput('25');
+                            setTopUpTarget(camp);
+                          }}
+                          className="nq-btn-secondary flex-1 py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5 text-[#34F5BE]" />
+                          <span>Top Up</span>
+                        </button>
+                      )}
+                      {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
                         <button
                           type="button"
                           onClick={() => setConfirmCloseTarget(camp)}
@@ -445,7 +528,7 @@ export const ProjectPortalView: React.FC = () => {
                             {camp.status}
                           </span>
                         </td>
-                        <td className="p-4 text-right space-x-2 whitespace-nowrap">
+                        <td className="p-4 text-right space-x-1.5 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setExportCampaign(camp)}
@@ -455,7 +538,42 @@ export const ProjectPortalView: React.FC = () => {
                             <span>Export</span>
                           </button>
 
-                          {camp.status === 'ACTIVE' && (
+                          {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
+                            <button
+                              type="button"
+                              disabled={togglingId === camp.id}
+                              onClick={() => handleTogglePause(camp)}
+                              className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5 disabled:opacity-50"
+                            >
+                              {camp.status === 'ACTIVE' ? (
+                                <>
+                                  <Pause className="w-3.5 h-3.5 text-amber-400" />
+                                  <span>Pause</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="w-3.5 h-3.5 text-[#34F5BE]" />
+                                  <span>Resume</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+
+                          {['ACTIVE', 'PAUSED', 'COMPLETED'].includes(camp.status) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTopUpSlotsInput('25');
+                                setTopUpTarget(camp);
+                              }}
+                              className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5"
+                            >
+                              <PlusCircle className="w-3.5 h-3.5 text-[#34F5BE]" />
+                              <span>Top Up</span>
+                            </button>
+                          )}
+
+                          {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
                             <button
                               type="button"
                               onClick={() => setConfirmCloseTarget(camp)}
@@ -598,6 +716,78 @@ export const ProjectPortalView: React.FC = () => {
                 className="nq-btn-primary flex-1 py-2.5 disabled:opacity-50 rounded-xl text-xs font-semibold min-h-[42px]"
               >
                 {creatingSponsor ? 'Saving...' : 'Create Sponsor'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {topUpTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06070B]/80 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setTopUpTarget(null);
+          }}
+        >
+          <form
+            onSubmit={handleTopUpSubmit}
+            className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          >
+            <div>
+              <h3 className="font-display text-base font-bold text-white">Top Up Campaign Slots</h3>
+              <p className="text-xs text-slate-400 mt-0.5 truncate">{topUpTarget.title}</p>
+            </div>
+            <div>
+              <label htmlFor="topup-slots-input" className="block text-xs font-medium text-slate-300 mb-1.5">
+                Additional Reward Spots
+              </label>
+              <input
+                id="topup-slots-input"
+                type="number"
+                min={1}
+                max={100000}
+                required
+                value={topUpSlotsInput}
+                onChange={(e) => setTopUpSlotsInput(e.target.value)}
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-sm font-mono text-white tabular-nums focus:outline-none focus:border-[#38BDF8]"
+              />
+            </div>
+            {(() => {
+              const addSlots = Math.max(0, parseInt(topUpSlotsInput, 10) || 0);
+              const addPool = Number((addSlots * topUpTarget.rewardPerAction).toFixed(2));
+              const addFee = Number((addPool * 0.2).toFixed(2));
+              const addTotal = Number((addPool + addFee).toFixed(2));
+              return (
+                <div className="nq-inset p-3.5 space-y-1.5 text-xs font-mono tabular-nums">
+                  <div className="flex justify-between text-slate-400">
+                    <span>Reward Pool (+{addSlots} spots)</span>
+                    <span className="text-slate-200">${addPool.toFixed(2)} USDT</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span>Platform Fee (20%)</span>
+                    <span className="text-slate-200">${addFee.toFixed(2)} USDT</span>
+                  </div>
+                  <div className="flex justify-between pt-1.5 border-t border-white/[0.07] font-semibold text-[#34F5BE]">
+                    <span>Total Escrow Top-Up</span>
+                    <span>${addTotal.toFixed(2)} USDT</span>
+                  </div>
+                </div>
+              );
+            })()}
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setTopUpTarget(null)}
+                className="nq-btn-secondary flex-1 py-2.5 rounded-xl text-xs font-medium min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={toppingUp}
+                className="nq-btn-mint flex-1 py-2.5 disabled:opacity-50 rounded-xl text-xs font-semibold min-h-[42px]"
+              >
+                {toppingUp ? 'Funding...' : 'Confirm Top-Up'}
               </button>
             </div>
           </form>

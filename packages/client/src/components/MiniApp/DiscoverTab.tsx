@@ -74,6 +74,8 @@ export const DiscoverTab: React.FC = () => {
   const [userTasks, setUserTasks] = useState<TaskInstance[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedProofType, setSelectedProofType] = useState<string>('ALL');
+  const [sortBy, setSortBy] = useState<'newest' | 'reward_desc' | 'spots_desc'>('newest');
   const [search, setSearch] = useState<string>('');
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
 
@@ -86,11 +88,19 @@ export const DiscoverTab: React.FC = () => {
     { id: 'CREATIVE', label: 'Creative' },
   ];
 
+  const proofMethods = [
+    { id: 'ALL', label: 'All Methods' },
+    { id: 'AUTOMATIC_MEMBERSHIP', label: 'Telegram Auto' },
+    { id: 'LINK_SUBMISSION', label: 'Link Proof' },
+    { id: 'SCREENSHOT_UPLOAD', label: 'Screenshot' },
+    { id: 'TEXT_RESPONSE', label: 'Feedback' },
+  ];
+
   const fetchFeed = async () => {
     try {
       setLoading(true);
       const [campData, taskData] = await Promise.all([
-        api.getCampaigns(selectedCategory, search),
+        api.getCampaigns(selectedCategory, search, undefined, undefined, undefined, selectedProofType, sortBy),
         user?.id ? api.getUserTasks(user.id).catch(() => []) : Promise.resolve([]),
       ]);
       setCampaigns(campData);
@@ -107,8 +117,11 @@ export const DiscoverTab: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchFeed();
-  }, [selectedCategory, search, user?.id]);
+    const timer = window.setTimeout(() => {
+      fetchFeed();
+    }, search ? 180 : 0);
+    return () => window.clearTimeout(timer);
+  }, [selectedCategory, selectedProofType, sortBy, search, user?.id]);
 
   const userTaskByCampaign = useMemo(() => {
     const map = new Map<string, TaskInstance>();
@@ -156,30 +169,48 @@ export const DiscoverTab: React.FC = () => {
 
       {/* Search & Category Controls */}
       <div className="space-y-3">
-        <div className="relative">
-          <label htmlFor="quest-search" className="sr-only">
-            Search campaigns by project or task
-          </label>
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            id="quest-search"
-            name="questSearch"
-            type="text"
-            placeholder="Search protocols, sponsors, or tasks..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-9 py-2.5 nq-inset rounded-xl text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#38BDF8] transition"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white rounded-md"
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1">
+            <label htmlFor="quest-search" className="sr-only">
+              Search campaigns by project or task
+            </label>
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              id="quest-search"
+              name="questSearch"
+              type="text"
+              placeholder="Search protocols, sponsors, or tasks..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-10 pr-9 py-2.5 nq-inset rounded-xl text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#38BDF8] transition"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white rounded-md"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <div className="shrink-0">
+            <label htmlFor="quest-sort" className="sr-only">
+              Sort quests
+            </label>
+            <select
+              id="quest-sort"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as 'newest' | 'reward_desc' | 'spots_desc')}
+              className="w-full sm:w-auto nq-inset rounded-xl px-3.5 py-2.5 text-[13px] text-slate-200 focus:outline-none focus:border-[#38BDF8] transition"
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
+              <option value="newest">Newest First</option>
+              <option value="reward_desc">Highest Reward</option>
+              <option value="spots_desc">Most Spots Left</option>
+            </select>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Campaign categories">
@@ -201,17 +232,51 @@ export const DiscoverTab: React.FC = () => {
             );
           })}
         </div>
+
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Verification methods">
+          {proofMethods.map((m) => {
+            const active = selectedProofType === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setSelectedProofType(m.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all border ${
+                  active
+                    ? 'bg-[#20E3B2]/15 text-[#34F5BE] border-[#20E3B2]/35'
+                    : 'bg-transparent text-slate-500 border-white/[0.06] hover:text-slate-300'
+                }`}
+              >
+                {m.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Quest Grid */}
       {loading ? (
         <div className="py-16 text-center text-[13px] text-slate-500">Loading active quests...</div>
       ) : campaigns.length === 0 ? (
-        <div className="py-14 px-6 text-center nq-card rounded-2xl space-y-1.5">
+        <div className="py-14 px-6 text-center nq-card rounded-2xl space-y-2.5">
           <p className="text-sm font-display font-semibold text-slate-200">No active quests found</p>
           <p className="text-xs text-slate-400">
-            Try clearing your search filter or check back when new sponsor quests launch.
+            Try resetting your category, verification method, or search filters.
           </p>
+          {(selectedCategory !== 'ALL' || selectedProofType !== 'ALL' || search) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory('ALL');
+                setSelectedProofType('ALL');
+                setSortBy('newest');
+                setSearch('');
+              }}
+              className="nq-btn-secondary px-3.5 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5"
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">

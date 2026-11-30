@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { VerificationService } from '../services/verificationService.js';
 import { TrustService } from '../services/trustService.js';
@@ -6,20 +7,35 @@ import { requireAuth } from '../middleware/authMiddleware.js';
 
 export const taskRouter = Router();
 
+const startTaskBodySchema = z.object({
+  campaignId: z.string().trim().min(1, 'Missing campaignId or userId'),
+  userId: z.string().trim().min(1).optional(),
+});
+
+const verifyTaskBodySchema = z.object({
+  payload: z.string().optional(),
+});
+
 /**
  * POST /api/tasks/start
  * Starts a task instance for the authenticated contributor
  */
 taskRouter.post('/start', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { campaignId } = req.body;
-    const requestedUserId = req.body.userId;
-    const userId = requestedUserId || req.auth!.userId;
-
-    if (!campaignId || !userId) {
-      res.status(400).json({ error: 'Missing campaignId or userId' });
+    const rawUserId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : undefined;
+    if (rawUserId && rawUserId !== req.auth!.userId && !req.auth!.isAdmin) {
+      res.status(403).json({ error: 'Cannot start a task for another user.' });
       return;
     }
+
+    const parsedBody = startTaskBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Missing campaignId or userId' });
+      return;
+    }
+
+    const { campaignId } = parsedBody.data;
+    const userId = parsedBody.data.userId || req.auth!.userId;
 
     if (userId !== req.auth!.userId && !req.auth!.isAdmin) {
       res.status(403).json({ error: 'Cannot start a task for another user.' });
@@ -121,7 +137,12 @@ taskRouter.post('/start', requireAuth, async (req: Request, res: Response): Prom
 taskRouter.post('/:id/verify', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
-    const { payload } = req.body;
+    const parsedBody = verifyTaskBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'Proof payload must be a string.' });
+      return;
+    }
+    const { payload } = parsedBody.data;
 
     const task = await prisma.taskInstance.findUnique({
       where: { id },
@@ -170,8 +191,9 @@ taskRouter.post('/:id/verify', requireAuth, async (req: Request, res: Response):
       );
       res.json(result);
     }
-  } catch (error: any) {
-    res.status(400).json({ error: error.message || 'Verification failed' });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Verification failed';
+    res.status(400).json({ error: message });
   }
 });
 
@@ -191,13 +213,16 @@ taskRouter.get('/user/:userId', requireAuth, async (req: Request, res: Response)
       where: { userId },
       include: {
         campaign: {
-          select: {
-            id: true,
-            title: true,
-            category: true,
-            rewardPerAction: true,
-            proofType: true,
-            externalUrl: true,
+          include: {
+            project: {
+              select: {
+                id: true,
+                name: true,
+                website: true,
+                telegramChannel: true,
+                twitterHandle: true,
+              },
+            },
           },
         },
         proof: true,

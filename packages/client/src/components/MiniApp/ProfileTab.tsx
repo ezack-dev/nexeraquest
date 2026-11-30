@@ -1,14 +1,57 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.js';
 import { api } from '../../api.js';
+import { LeaderboardEntry } from '../../types.js';
 import { UserAvatar } from '../UserAvatar.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
-import { Shield, Award, Users, Copy, Check, TrendingUp } from 'lucide-react';
+import { Shield, Award, Users, Copy, Check, TrendingUp, Trophy } from 'lucide-react';
+
+function getTrustTierInfo(score: number) {
+  if (score >= 80) {
+    return {
+      label: 'Elite Validator',
+      nextLabel: null,
+      nextThreshold: 100,
+      progressPct: 100,
+      colorClass: 'text-[#34F5BE]',
+    };
+  }
+  if (score >= 65) {
+    return {
+      label: 'Verified Pioneer',
+      nextLabel: 'Elite Validator (80)',
+      nextThreshold: 80,
+      progressPct: Math.min(100, ((score - 65) / 15) * 100),
+      colorClass: 'text-[#38BDF8]',
+    };
+  }
+  if (score > 20) {
+    return {
+      label: 'Contributor',
+      nextLabel: 'Verified Pioneer (65)',
+      nextThreshold: 65,
+      progressPct: Math.min(100, (score / 65) * 100),
+      colorClass: 'text-[#34F5BE]',
+    };
+  }
+  return {
+    label: 'Restricted',
+    nextLabel: 'Active Restoration (21+)',
+    nextThreshold: 21,
+    progressPct: Math.min(100, (score / 21) * 100),
+    colorClass: 'text-rose-400',
+  };
+}
 
 export const ProfileTab: React.FC = () => {
   const { user, authMode, loading: authLoading, authConfig } = useAuth();
   const [profileData, setProfileData] = useState<any>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [copied, setCopied] = useState<boolean>(false);
+
+  useEffect(() => {
+    api.getLeaderboard().then(setLeaderboard).catch(() => setLeaderboard([]));
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -50,8 +93,8 @@ export const ProfileTab: React.FC = () => {
     displayUser?.username ||
     'Contributor';
   const trustScore = displayUser?.trustScore ?? 50;
-  const trustTier =
-    trustScore >= 80 ? 'Elite Contributor' : trustScore >= 65 ? 'Verified Pioneer' : 'Member';
+  const tierInfo = getTrustTierInfo(trustScore);
+  const trustTier = tierInfo.label;
 
   const radius = 26;
   const circumference = 2 * Math.PI * radius;
@@ -116,7 +159,7 @@ export const ProfileTab: React.FC = () => {
                   </span>
                   <span className="text-xs text-slate-500 font-mono">/ 100</span>
                 </div>
-                <span className="text-xs font-medium text-[#34F5BE] inline-flex items-center gap-1 mt-1">
+                <span className={`text-xs font-medium inline-flex items-center gap-1 mt-1 ${tierInfo.colorClass}`}>
                   <Shield className="w-3.5 h-3.5" />
                   <span>{trustTier}</span>
                 </span>
@@ -146,6 +189,22 @@ export const ProfileTab: React.FC = () => {
                 <span className="absolute text-xs font-mono font-semibold text-white tabular-nums">
                   {trustScore}%
                 </span>
+              </div>
+            </div>
+
+            {/* Next Trust Tier Progress */}
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                <span>{tierInfo.nextLabel ? `Next: ${tierInfo.nextLabel}` : 'Maximum Reputation Tier'}</span>
+                <span className="tabular-nums">
+                  {tierInfo.nextLabel ? `${Math.max(0, tierInfo.nextThreshold - trustScore)} pts to go` : '100%'}
+                </span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#2D8CFF] to-[#20E3B2] transition-all"
+                  style={{ width: `${Math.max(6, tierInfo.progressPct)}%` }}
+                />
               </div>
             </div>
           </div>
@@ -245,6 +304,66 @@ export const ProfileTab: React.FC = () => {
                     </span>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* Top Contributors Leaderboard */}
+          <div className="p-5 nq-card rounded-2xl space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-display font-semibold text-white flex items-center gap-1.5">
+                <Trophy className="w-4 h-4 text-amber-400" />
+                <span>Top Contributors</span>
+              </h3>
+              <span className="text-[11px] font-mono text-slate-500">Top {leaderboard.length}</span>
+            </div>
+
+            {leaderboard.length === 0 ? (
+              <div className="p-6 nq-inset rounded-xl text-center text-xs text-slate-500">
+                Complete quests to rank on the leaderboard.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {leaderboard.map((entry, idx) => {
+                  const isMe = entry.id === user?.id;
+                  const entryName =
+                    [entry.firstName, entry.lastName].filter(Boolean).join(' ') ||
+                    entry.username ||
+                    'Contributor';
+
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`p-2.5 nq-inset rounded-xl flex items-center justify-between gap-3 text-xs ${
+                        isMe ? 'border-[#38BDF8]/40 bg-[#2D8CFF]/10' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-5 text-center font-mono font-bold text-slate-400 tabular-nums shrink-0">
+                          #{idx + 1}
+                        </span>
+                        <UserAvatar
+                          user={entry}
+                          sizeClass="w-7 h-7"
+                          roundedClass="rounded-lg"
+                          textClass="text-[11px]"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-200 truncate">
+                            {entryName}{' '}
+                            {isMe && <span className="text-[10px] font-mono text-[#38BDF8]">(You)</span>}
+                          </p>
+                          <p className="text-[11px] text-slate-500 font-mono truncate">
+                            {entry.completedQuests} quests verified
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono font-semibold text-[#34F5BE] tabular-nums shrink-0">
+                        {entry.trustScore} Trust
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

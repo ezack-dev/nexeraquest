@@ -1,9 +1,35 @@
 import { Router, Request, Response } from 'express';
+import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import { prisma } from '../prisma.js';
-import { LedgerService } from '../services/ledgerService.js';
+import { LedgerError, LedgerService } from '../services/ledgerService.js';
+import { recordAuditEvent } from '../services/auditService.js';
 import { optionalAuth, requireAdmin } from '../middleware/authMiddleware.js';
 
 export const campaignRouter = Router();
+
+const createCampaignSchema = z.object({
+  projectId: z.string().trim().min(1, 'Missing required campaign parameters'),
+  title: z.string().trim().min(1, 'Missing required campaign parameters').max(160),
+  description: z.string().trim().max(2000).optional(),
+  category: z.string().trim().max(64).optional(),
+  taskType: z.string().trim().max(64).optional(),
+  instructions: z.string().trim().max(2000).optional(),
+  externalUrl: z.string().trim().max(512).nullable().optional(),
+  rewardPerAction: z.coerce.number().finite().positive('Reward per completion must be positive'),
+  targetSlots: z.coerce.number().finite().int('Target slots must be an integer').positive('Target slots must be positive'),
+  proofType: z.string().trim().max(64).optional(),
+});
+
+const topUpCampaignSchema = z.object({
+  additionalSlots: z.coerce
+    .number()
+    .finite()
+    .int('Additional slots must be a whole number')
+    .min(1, 'Minimum top-up is 1 slot')
+    .max(100_000, 'Maximum single top-up is 100,000 slots'),
+  depositRef: z.string().trim().max(256).optional(),
+});
 
 /**
  * GET /api/campaigns
@@ -11,36 +37,48 @@ export const campaignRouter = Router();
  */
 campaignRouter.get('/', optionalAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { category, search, minReward, status, projectId } = req.query;
+    const { category, proofType, sort, search, minReward, status, projectId } = req.query;
 
-    const where: any = {};
+    const where: Prisma.CampaignWhereInput = {};
 
     if (status === 'ALL' && req.auth?.isAdmin) {
       // Admins can view all campaign states inside Project Portal
-    } else if (status && req.auth?.isAdmin) {
-      where.status = status as string;
+    } else if (typeof status === 'string' && status && req.auth?.isAdmin) {
+      where.status = status;
     } else {
       where.status = 'ACTIVE';
     }
 
-    if (projectId) {
-      where.projectId = projectId as string;
+    if (typeof projectId === 'string' && projectId) {
+      where.projectId = projectId;
     }
 
-    if (category && category !== 'ALL') {
-      where.category = category as string;
+    if (typeof category === 'string' && category && category !== 'ALL') {
+      where.category = category;
     }
 
-    if (search) {
+    if (typeof proofType === 'string' && proofType && proofType !== 'ALL') {
+      where.proofType = proofType;
+    }
+
+    if (typeof search === 'string' && search.trim()) {
+      const searchStr = search.trim();
       where.OR = [
-        { title: { contains: search as string } },
-        { description: { contains: search as string } },
+        { title: { contains: searchStr } },
+        { description: { contains: searchStr } },
+        { project: { name: { contains: searchStr } } },
       ];
     }
 
-    if (minReward) {
-      where.rewardPerAction = { gte: parseFloat(minReward as string) };
+    if (typeof minReward === 'string' && minReward.trim()) {
+      const parsedMinReward = Number(minReward);
+      if (Number.isFinite(parsedMinReward) && parsedMinReward >= 0) {
+        where.rewardPerAction = { gte: parsedMinReward };
+      }
     }
+
+    const orderBy: Prisma.CampaignOrderByWithRelationInput =
+      sort === 'reward_desc' ? { rewardPerAction: 'desc' } : { createdAt: 'desc' };
 
     const campaigns = await prisma.campaign.findMany({
       where,
@@ -55,7 +93,7 @@ campaignRouter.get('/', optionalAuth, async (req: Request, res: Response): Promi
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy,
     });
 
     const campaignIds = campaigns.map((c) => c.id);
@@ -78,12 +116,17 @@ campaignRouter.get('/', optionalAuth, async (req: Request, res: Response): Promi
 
     const enriched = campaigns.map((c) => {
       const pendingReviewSlots = pendingCountMap.get(c.id) || 0;
+      const reservedSlots = Math.min(c.targetSlots, c.completedSlots + pendingReviewSlots);
       return {
         ...c,
         pendingReviewSlots,
-        reservedSlots: Math.min(c.targetSlots, c.completedSlots + pendingReviewSlots),
+        reservedSlots,
       };
     });
+
+    if (sort === 'spots_desc') {
+      enriched.sort((a, b) => (b.targetSlots - b.reservedSlots) - (a.targetSlots - a.reservedSlots));
+    }
 
     res.json(enriched);
   } catch (error: any) {
@@ -179,6 +222,12 @@ campaignRouter.get('/:id', optionalAuth, async (req: Request, res: Response): Pr
  */
 campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
+    const parsedBody = createCampaignSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Missing required campaign parameters' });
+      return;
+    }
+
     const {
       projectId,
       title,
@@ -190,15 +239,16 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
       rewardPerAction,
       targetSlots,
       proofType,
-    } = req.body;
+    } = parsedBody.data;
 
-    if (!projectId || !title || !rewardPerAction || !targetSlots) {
-      res.status(400).json({ error: 'Missing required campaign parameters' });
+    const project = await prisma.project.findUnique({ where: { id: projectId } });
+    if (!project) {
+      res.status(404).json({ error: 'Sponsor project not found' });
       return;
     }
 
-    const reward = parseFloat(rewardPerAction);
-    const slots = parseInt(targetSlots, 10);
+    const reward = Number(rewardPerAction.toFixed(2));
+    const slots = targetSlots;
     const rewardPool = Number((reward * slots).toFixed(2));
     const platformFee = Number((rewardPool * 0.20).toFixed(2)); // Canonical 20% platform fee
     const totalCost = Number((rewardPool + platformFee).toFixed(2));
@@ -223,47 +273,44 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
     });
 
     res.status(201).json(campaign);
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to create campaign';
+    res.status(500).json({ error: message });
   }
 });
 
 /**
  * POST /api/campaigns/:id/fund
- * Locks escrow funds and marks campaign as funded
+ * Atomically locks escrow funds and activates campaign (idempotent against duplicate funding)
  */
 campaignRouter.post('/:id/fund', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
-    const { depositRef } = req.body;
+    const depositRef = typeof req.body?.depositRef === 'string' ? req.body.depositRef.trim() : undefined;
 
-    const campaign = await prisma.campaign.findUnique({ where: { id } });
-    if (!campaign) {
-      res.status(404).json({ error: 'Campaign not found' });
-      return;
-    }
+    const updated = await LedgerService.fundCampaign(id, depositRef);
 
-    // 1. Record double-entry escrow deposit
-    await LedgerService.recordCampaignDeposit(
-      campaign.id,
-      campaign.rewardPool,
-      campaign.platformFee,
-      depositRef || 'SIMULATED_ESCROW_TX'
-    );
-
-    // 2. Set campaign state to ACTIVE (or PENDING_REVIEW if strict admin approval is enabled)
-    const updated = await prisma.campaign.update({
-      where: { id },
-      data: { status: 'ACTIVE' },
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_FUNDED',
+      targetType: 'CAMPAIGN',
+      targetId: updated.id,
+      details: { rewardPool: updated.rewardPool, platformFee: updated.platformFee },
     });
 
     res.json({
       success: true,
-      message: `Escrow funded! ${campaign.rewardPool} USDT locked for rewards, ${campaign.platformFee} USDT platform fee recorded.`,
+      message: `Escrow funded! ${updated.rewardPool} USDT locked for rewards, ${updated.platformFee} USDT platform fee recorded.`,
       campaign: updated,
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error: unknown) {
+    if (error instanceof LedgerError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Failed to fund campaign';
+    res.status(500).json({ error: message });
   }
 });
 
@@ -287,7 +334,8 @@ campaignRouter.get('/:id/telemetry', requireAdmin, async (req: Request, res: Res
     const remainingSlots = Math.max(0, campaign.targetSlots - completedSlots);
     const spentBudget = Number((completedSlots * campaign.rewardPerAction).toFixed(2));
     const remainingBudget = Number((remainingSlots * campaign.rewardPerAction).toFixed(2));
-    const completionRate = Number(((completedSlots / campaign.targetSlots) * 100).toFixed(1));
+    const completionRate =
+      campaign.targetSlots > 0 ? Number(((completedSlots / campaign.targetSlots) * 100).toFixed(1)) : 0;
 
     // Get verified attempts breakdown
     const approvedCount = await prisma.taskInstance.count({
@@ -371,6 +419,125 @@ campaignRouter.get('/:id/export', requireAdmin, async (req: Request, res: Respon
   }
 });
 
+campaignRouter.post('/:id/pause', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const claimed = await prisma.campaign.updateMany({
+      where: { id, status: 'ACTIVE' },
+      data: { status: 'PAUSED' },
+    });
+    if (claimed.count === 0) {
+      const existing = await prisma.campaign.findUnique({ where: { id } });
+      if (!existing) {
+        res.status(404).json({ error: 'Campaign not found' });
+        return;
+      }
+      res.status(400).json({ error: `Only ACTIVE campaigns can be paused (currently ${existing.status}).` });
+      return;
+    }
+
+    const updated = await prisma.campaign.findUniqueOrThrow({ where: { id } });
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_PAUSED',
+      targetType: 'CAMPAIGN',
+      targetId: id,
+      details: { title: updated.title },
+    });
+
+    res.json({ success: true, message: `Campaign "${updated.title}" paused.`, campaign: updated });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to pause campaign';
+    res.status(500).json({ error: message });
+  }
+});
+
+/**
+ * POST /api/campaigns/:id/resume
+ * Resumes a PAUSED campaign back to ACTIVE
+ */
+campaignRouter.post('/:id/resume', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const claimed = await prisma.campaign.updateMany({
+      where: { id, status: 'PAUSED' },
+      data: { status: 'ACTIVE' },
+    });
+    if (claimed.count === 0) {
+      const existing = await prisma.campaign.findUnique({ where: { id } });
+      if (!existing) {
+        res.status(404).json({ error: 'Campaign not found' });
+        return;
+      }
+      res.status(400).json({ error: `Only PAUSED campaigns can be resumed (currently ${existing.status}).` });
+      return;
+    }
+
+    const updated = await prisma.campaign.findUniqueOrThrow({ where: { id } });
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_RESUMED',
+      targetType: 'CAMPAIGN',
+      targetId: id,
+      details: { title: updated.title },
+    });
+
+    res.json({ success: true, message: `Campaign "${updated.title}" resumed.`, campaign: updated });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to resume campaign';
+    res.status(500).json({ error: message });
+  }
+});
+
+/**
+ * POST /api/campaigns/:id/topup
+ * Adds additional pre-funded slots and escrow deposits to an existing campaign
+ */
+campaignRouter.post('/:id/topup', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const parsedBody = topUpCampaignSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Invalid top-up parameters' });
+      return;
+    }
+
+    const result = await LedgerService.topUpCampaign(
+      id,
+      parsedBody.data.additionalSlots,
+      parsedBody.data.depositRef
+    );
+
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_TOPPED_UP',
+      targetType: 'CAMPAIGN',
+      targetId: id,
+      details: {
+        additionalSlots: result.additionalSlots,
+        additionalPool: result.additionalPool,
+        additionalFee: result.additionalFee,
+      },
+    });
+
+    res.json({
+      success: true,
+      message: `Added +${result.additionalSlots} slots (+${result.additionalPool.toFixed(2)} USDT escrow, +${result.additionalFee.toFixed(2)} USDT fee).`,
+      ...result,
+    });
+  } catch (error: unknown) {
+    if (error instanceof LedgerError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Failed to top up campaign';
+    res.status(500).json({ error: message });
+  }
+});
+
 /**
  * POST /api/campaigns/:id/close
  * Closes campaign and refunds unclaimed escrow to project
@@ -378,37 +545,29 @@ campaignRouter.get('/:id/export', requireAdmin, async (req: Request, res: Respon
 campaignRouter.post('/:id/close', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const id = String(req.params.id);
-    const campaign = await prisma.campaign.findUnique({ where: { id } });
+    const { campaign, refundAmount, unclaimedSlots } = await LedgerService.closeCampaign(id);
 
-    if (!campaign) {
-      res.status(404).json({ error: 'Campaign not found' });
-      return;
-    }
-
-    if (campaign.status === 'CLOSED') {
-      res.status(400).json({ error: 'Campaign is already closed' });
-      return;
-    }
-
-    const unclaimedSlots = Math.max(0, campaign.targetSlots - campaign.completedSlots);
-    const refundAmount = Number((unclaimedSlots * campaign.rewardPerAction).toFixed(2));
-
-    if (refundAmount > 0) {
-      await LedgerService.recordCampaignRefund(campaign.id, refundAmount);
-    }
-
-    const updated = await prisma.campaign.update({
-      where: { id },
-      data: { status: 'CLOSED' },
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_CLOSED',
+      targetType: 'CAMPAIGN',
+      targetId: id,
+      details: { refundAmount, unclaimedSlots },
     });
 
     res.json({
       success: true,
       message: `Campaign closed. ${refundAmount.toFixed(2)} USDT (${unclaimedSlots} unclaimed slots) refunded to project account.`,
-      campaign: updated,
+      campaign,
       refundAmount,
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error: unknown) {
+    if (error instanceof LedgerError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Failed to close campaign';
+    res.status(500).json({ error: message });
   }
 });

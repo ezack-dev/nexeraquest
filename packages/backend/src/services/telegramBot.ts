@@ -283,10 +283,45 @@ export class TelegramBotService {
     }
   }
 
-  static async sendNotification(telegramId: string, message: string) {
-    if (!this.bot) return;
+  static escapeMarkdown(text: string): string {
+    return text.replace(/([_*`[\]])/g, '\\$1');
+  }
+
+  static buildExplorerTxUrl(network: string, txHash: string): string | null {
+    const net = network.toUpperCase();
+    const cleanHash = txHash.trim();
+    if (!cleanHash) return null;
+    if (net === 'TON') {
+      return `https://tonviewer.com/transaction/${encodeURIComponent(cleanHash)}`;
+    }
+    if (net === 'ARBITRUM' && /^0x[a-fA-F0-9]{64}$/.test(cleanHash)) {
+      return `https://arbiscan.io/tx/${encodeURIComponent(cleanHash)}`;
+    }
+    if (net === 'POLYGON' && /^0x[a-fA-F0-9]{64}$/.test(cleanHash)) {
+      return `https://polygonscan.com/tx/${encodeURIComponent(cleanHash)}`;
+    }
+    return null;
+  }
+
+  static async sendNotification(
+    telegramId: string,
+    message: string,
+    options?: { buttonLabel?: string; buttonUrl?: string }
+  ) {
+    if (!this.bot || !this.isLive()) return;
+    const numericId = Number(telegramId);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) return;
+
     try {
-      await this.bot.api.sendMessage(telegramId, message, { parse_mode: 'Markdown' });
+      const replyMarkup =
+        options?.buttonLabel && options?.buttonUrl
+          ? new InlineKeyboard().url(options.buttonLabel, options.buttonUrl)
+          : undefined;
+
+      await this.bot.api.sendMessage(telegramId, message, {
+        parse_mode: 'Markdown',
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+      });
     } catch (e) {
       console.warn(`Failed to send Telegram notification to ${telegramId}:`, e);
     }

@@ -1,15 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { TaskInstance } from '../../types.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
 import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
-import { CheckCircle2, Clock, AlertTriangle } from 'lucide-react';
+import { QuestModal } from './QuestModal.js';
+import { CheckCircle2, Clock, AlertTriangle, ArrowRight } from 'lucide-react';
+
+type TaskStatusFilter = 'ALL' | 'STARTED' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
 
 export const MyTasksTab: React.FC = () => {
   const { user, loading: authLoading } = useAuth();
   const [tasks, setTasks] = useState<TaskInstance[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [statusFilter, setStatusFilter] = useState<TaskStatusFilter>('ALL');
+  const [activeTask, setActiveTask] = useState<TaskInstance | null>(null);
 
   const fetchTasks = async () => {
     if (!user) {
@@ -32,6 +37,21 @@ export const MyTasksTab: React.FC = () => {
     fetchTasks();
   }, [user]);
 
+  const counts = useMemo(() => {
+    return {
+      ALL: tasks.length,
+      STARTED: tasks.filter((t) => t.status === 'STARTED').length,
+      SUBMITTED: tasks.filter((t) => t.status === 'SUBMITTED').length,
+      APPROVED: tasks.filter((t) => t.status === 'APPROVED').length,
+      REJECTED: tasks.filter((t) => t.status === 'REJECTED').length,
+    };
+  }, [tasks]);
+
+  const visibleTasks = useMemo(() => {
+    if (statusFilter === 'ALL') return tasks;
+    return tasks.filter((t) => t.status === statusFilter);
+  }, [tasks, statusFilter]);
+
   if (!authLoading && !user) {
     return (
       <SignInPromptCard
@@ -43,7 +63,7 @@ export const MyTasksTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-display font-bold text-white tracking-[-0.03em]">My Quests</h2>
           <p className="text-[13px] text-slate-400 mt-0.5">Active and completed proof submissions</p>
@@ -53,6 +73,38 @@ export const MyTasksTab: React.FC = () => {
         </span>
       </div>
 
+      {/* Status Filter Pills */}
+      {tasks.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter my quests by status">
+          {(
+            [
+              { id: 'ALL', label: 'All' },
+              { id: 'STARTED', label: 'In Progress' },
+              { id: 'SUBMITTED', label: 'Pending Review' },
+              { id: 'APPROVED', label: 'Approved' },
+              { id: 'REJECTED', label: 'Rejected' },
+            ] as const
+          ).map((pill) => {
+            const active = statusFilter === pill.id;
+            return (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setStatusFilter(pill.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all border inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[#2D8CFF]/15 text-white border-[#2D8CFF]/40 font-semibold'
+                    : 'bg-[#0E1118]/90 text-slate-400 border-white/[0.07] hover:text-slate-200'
+                }`}
+              >
+                <span>{pill.label}</span>
+                <span className="font-mono text-[11px] opacity-75 tabular-nums">{counts[pill.id]}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {loading ? (
         <div className="py-14 text-center text-[13px] text-slate-500">Loading your quests...</div>
       ) : tasks.length === 0 ? (
@@ -60,9 +112,20 @@ export const MyTasksTab: React.FC = () => {
           <p className="text-sm font-display font-semibold text-slate-200">No quests started yet</p>
           <p className="text-xs text-slate-400 mt-1">Head to Discover to complete your first task.</p>
         </div>
+      ) : visibleTasks.length === 0 ? (
+        <div className="p-10 text-center nq-card rounded-2xl space-y-2">
+          <p className="text-sm font-display font-semibold text-slate-200">No quests in this status</p>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('ALL')}
+            className="nq-btn-secondary px-3.5 py-1.5 rounded-xl text-xs font-medium"
+          >
+            Show All ({tasks.length})
+          </button>
+        </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {tasks.map((task) => {
+          {visibleTasks.map((task) => {
             const isApproved = task.status === 'APPROVED';
             const isSubmitted = task.status === 'SUBMITTED';
             const isStarted = task.status === 'STARTED';
@@ -125,10 +188,32 @@ export const MyTasksTab: React.FC = () => {
                     )}
                   </div>
                 )}
+
+                {task.campaign && (isStarted || (isRejected && task.campaign.status === 'ACTIVE')) && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTask(task)}
+                    className="nq-btn-secondary w-full py-2 px-3 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span>{isStarted ? 'Submit Verification' : 'Resubmit Proof'}</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  </button>
+                )}
               </div>
             );
           })}
         </div>
+      )}
+
+      {activeTask && activeTask.campaign && (
+        <QuestModal
+          campaign={activeTask.campaign}
+          existingTask={activeTask}
+          onClose={() => setActiveTask(null)}
+          onComplete={() => {
+            fetchTasks();
+          }}
+        />
       )}
     </div>
   );

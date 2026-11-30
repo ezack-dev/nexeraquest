@@ -1,5 +1,15 @@
 import { prisma } from '../prisma.js';
 
+export class LedgerError extends Error {
+  statusCode: number;
+
+  constructor(message: string, statusCode = 400) {
+    super(message);
+    this.name = 'LedgerError';
+    this.statusCode = statusCode;
+  }
+}
+
 export class LedgerService {
   /**
    * Records project escrow deposit:
@@ -13,6 +23,16 @@ export class LedgerService {
     projectWalletOrRef?: string
   ) {
     return await prisma.$transaction(async (tx) => {
+      const existingDeposit = await tx.ledgerEntry.findFirst({
+        where: {
+          campaignId,
+          type: 'CAMPAIGN_DEPOSIT',
+        },
+      });
+      if (existingDeposit) {
+        throw new LedgerError('Campaign escrow has already been funded.', 400);
+      }
+
       // 1. Credit campaign reward pool escrow
       const rewardEntry = await tx.ledgerEntry.create({
         data: {
@@ -40,6 +60,172 @@ export class LedgerService {
       });
 
       return { rewardEntry, feeEntry };
+    });
+  }
+
+  /**
+   * Atomically funds a PENDING_REVIEW campaign and activates it in one transaction
+   */
+  static async fundCampaign(campaignId: string, depositRef?: string) {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.campaign.findUnique({ where: { id: campaignId } });
+      if (!existing) {
+        throw new LedgerError('Campaign not found', 404);
+      }
+
+      const claimed = await tx.campaign.updateMany({
+        where: { id: campaignId, status: 'PENDING_REVIEW' },
+        data: { status: 'ACTIVE' },
+      });
+      if (claimed.count === 0) {
+        throw new LedgerError(`Campaign is already ${existing.status} and cannot be funded again.`, 400);
+      }
+
+      const existingDeposit = await tx.ledgerEntry.findFirst({
+        where: { campaignId, type: 'CAMPAIGN_DEPOSIT' },
+      });
+      if (existingDeposit) {
+        throw new LedgerError('Campaign escrow has already been funded.', 400);
+      }
+
+      await tx.ledgerEntry.create({
+        data: {
+          campaignId,
+          type: 'CAMPAIGN_DEPOSIT',
+          direction: 'CREDIT',
+          amount: existing.rewardPool,
+          currency: 'USDT',
+          referenceId: depositRef || 'SIMULATED_ESCROW_TX',
+          description: `Pre-funded reward pool for campaign ${campaignId}`,
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          campaignId,
+          type: 'PLATFORM_FEE',
+          direction: 'CREDIT',
+          amount: existing.platformFee,
+          currency: 'USDT',
+          referenceId: depositRef || 'SIMULATED_ESCROW_TX',
+          description: `Platform verification fee (20%) for campaign ${campaignId}`,
+        },
+      });
+
+      return tx.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+    });
+  }
+
+  /**
+   * Atomically closes a campaign and records any unclaimed reward slot refund
+   */
+  static async closeCampaign(campaignId: string) {
+    return await prisma.$transaction(async (tx) => {
+      const campaign = await tx.campaign.findUnique({ where: { id: campaignId } });
+      if (!campaign) {
+        throw new LedgerError('Campaign not found', 404);
+      }
+
+      const claimed = await tx.campaign.updateMany({
+        where: { id: campaignId, status: { not: 'CLOSED' } },
+        data: { status: 'CLOSED' },
+      });
+      if (claimed.count === 0) {
+        throw new LedgerError('Campaign is already closed', 400);
+      }
+
+      const existingRefund = await tx.ledgerEntry.findFirst({
+        where: { campaignId, type: 'CAMPAIGN_REFUND' },
+      });
+      if (existingRefund) {
+        throw new LedgerError(`Refund for campaign ${campaignId} has already been processed.`, 400);
+      }
+
+      const unclaimedSlots = Math.max(0, campaign.targetSlots - campaign.completedSlots);
+      const refundAmount = Number((unclaimedSlots * campaign.rewardPerAction).toFixed(2));
+
+      if (refundAmount > 0) {
+        await tx.ledgerEntry.create({
+          data: {
+            campaignId,
+            type: 'CAMPAIGN_REFUND',
+            direction: 'DEBIT',
+            amount: refundAmount,
+            currency: 'USDT',
+            referenceId: `refund_${campaignId}`,
+            description: 'Refund of unclaimed escrow balance upon campaign closure.',
+          },
+        });
+      }
+
+      const updated = await tx.campaign.findUniqueOrThrow({ where: { id: campaignId } });
+      return { campaign: updated, refundAmount, unclaimedSlots };
+    });
+  }
+
+  /**
+   * Atomically adds additional pre-funded reward slots to an ACTIVE, PAUSED, or COMPLETED campaign
+   */
+  static async topUpCampaign(campaignId: string, additionalSlots: number, depositRef?: string) {
+    return await prisma.$transaction(async (tx) => {
+      const campaign = await tx.campaign.findUnique({ where: { id: campaignId } });
+      if (!campaign) {
+        throw new LedgerError('Campaign not found', 404);
+      }
+
+      if (!['ACTIVE', 'PAUSED', 'COMPLETED'].includes(campaign.status)) {
+        throw new LedgerError(`Cannot top up a campaign with status ${campaign.status}.`, 400);
+      }
+
+      const additionalPool = Number((additionalSlots * campaign.rewardPerAction).toFixed(2));
+      const additionalFee = Number((additionalPool * 0.20).toFixed(2));
+      const additionalCost = Number((additionalPool + additionalFee).toFixed(2));
+      const refId = depositRef || `TOPUP_${campaignId.slice(0, 8)}_${Date.now()}`;
+
+      const nextStatus = campaign.status === 'COMPLETED' ? 'ACTIVE' : campaign.status;
+
+      const updated = await tx.campaign.update({
+        where: { id: campaignId },
+        data: {
+          targetSlots: { increment: additionalSlots },
+          rewardPool: { increment: additionalPool },
+          platformFee: { increment: additionalFee },
+          totalCost: { increment: additionalCost },
+          status: nextStatus,
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          campaignId,
+          type: 'CAMPAIGN_DEPOSIT',
+          direction: 'CREDIT',
+          amount: additionalPool,
+          currency: 'USDT',
+          referenceId: refId,
+          description: `Top-up reward pool (+${additionalSlots} slots) for campaign ${campaignId}`,
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          campaignId,
+          type: 'PLATFORM_FEE',
+          direction: 'CREDIT',
+          amount: additionalFee,
+          currency: 'USDT',
+          referenceId: refId,
+          description: `Top-up platform fee (20%) for campaign ${campaignId}`,
+        },
+      });
+
+      return {
+        campaign: updated,
+        additionalSlots,
+        additionalPool,
+        additionalFee,
+        additionalCost,
+      };
     });
   }
 
@@ -124,6 +310,181 @@ export class LedgerService {
   }
 
   /**
+   * Atomically verifies balance, reserves funds (Available -> Pending), and creates Withdrawal row
+   */
+  static async createAndReserveWithdrawal(params: {
+    userId: string;
+    amount: number;
+    network: string;
+    destinationAddress: string;
+  }) {
+    return await prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: params.userId },
+        include: { balanceAccount: true },
+      });
+
+      if (!user || !user.balanceAccount) {
+        throw new LedgerError('User or balance account not found', 404);
+      }
+
+      if (user.status === 'FROZEN' || user.status === 'SUSPENDED') {
+        throw new LedgerError('Account frozen. Withdrawals suspended.', 403);
+      }
+
+      const debit = await tx.balanceAccount.updateMany({
+        where: {
+          userId: params.userId,
+          available: { gte: params.amount },
+        },
+        data: {
+          available: { decrement: params.amount },
+          pending: { increment: params.amount },
+        },
+      });
+
+      if (debit.count === 0) {
+        const freshAccount = await tx.balanceAccount.findUnique({ where: { userId: params.userId } });
+        const avail = freshAccount?.available ?? user.balanceAccount.available;
+        throw new LedgerError(`Insufficient available balance (${avail.toFixed(2)} USDT available).`, 400);
+      }
+
+      const withdrawal = await tx.withdrawal.create({
+        data: {
+          userId: params.userId,
+          amount: params.amount,
+          currency: 'USDT',
+          network: params.network,
+          destinationAddress: params.destinationAddress,
+          status: 'REQUESTED',
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          accountId: user.balanceAccount.id,
+          type: 'WITHDRAWAL_REQUESTED',
+          direction: 'DEBIT',
+          amount: params.amount,
+          currency: 'USDT',
+          referenceId: `withdrawal_${withdrawal.id}`,
+          description: `Funds reserved for pending withdrawal ${withdrawal.id}`,
+        },
+      });
+
+      return withdrawal;
+    });
+  }
+
+  /**
+   * Atomically claims a REQUESTED withdrawal and settles Pending -> Withdrawn in one transaction
+   */
+  static async authorizeWithdrawal(withdrawalId: string, txHash: string, authorizedBy: string) {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.withdrawal.findUnique({ where: { id: withdrawalId } });
+      if (!existing) {
+        throw new LedgerError('Withdrawal not found', 404);
+      }
+
+      const claimed = await tx.withdrawal.updateMany({
+        where: { id: withdrawalId, status: 'REQUESTED' },
+        data: {
+          status: 'COMPLETED',
+          txHash,
+          authorizedBy,
+          settledAt: new Date(),
+        },
+      });
+      if (claimed.count === 0) {
+        throw new LedgerError(`Withdrawal is already in state ${existing.status}`, 400);
+      }
+
+      const account = await tx.balanceAccount.findUnique({ where: { userId: existing.userId } });
+      if (!account) {
+        throw new LedgerError(`Account not found for user ${existing.userId}`, 404);
+      }
+
+      const settled = await tx.balanceAccount.updateMany({
+        where: { id: account.id, pending: { gte: existing.amount } },
+        data: {
+          pending: { decrement: existing.amount },
+          withdrawn: { increment: existing.amount },
+        },
+      });
+      if (settled.count === 0) {
+        throw new LedgerError('Insufficient pending balance to settle withdrawal.', 400);
+      }
+
+      await tx.ledgerEntry.create({
+        data: {
+          accountId: account.id,
+          type: 'WITHDRAWAL_SETTLED',
+          direction: 'DEBIT',
+          amount: existing.amount,
+          currency: 'USDT',
+          referenceId: `withdrawal_${existing.id}`,
+          description: `On-chain payout settled: txHash ${txHash}`,
+        },
+      });
+
+      return tx.withdrawal.findUniqueOrThrow({ where: { id: withdrawalId } });
+    });
+  }
+
+  /**
+   * Atomically rejects a REQUESTED withdrawal and reverses Pending -> Available in one transaction
+   */
+  static async rejectWithdrawal(withdrawalId: string, reason: string) {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.withdrawal.findUnique({ where: { id: withdrawalId } });
+      if (!existing) {
+        throw new LedgerError('Withdrawal not found', 404);
+      }
+
+      const claimed = await tx.withdrawal.updateMany({
+        where: { id: withdrawalId, status: 'REQUESTED' },
+        data: {
+          status: 'REJECTED',
+          rejectionReason: reason || 'Risk check failed',
+        },
+      });
+      if (claimed.count === 0) {
+        throw new LedgerError(`Withdrawal is already in state ${existing.status}`, 400);
+      }
+
+      const account = await tx.balanceAccount.findUnique({ where: { userId: existing.userId } });
+      if (!account) {
+        throw new LedgerError(`Account not found for user ${existing.userId}`, 404);
+      }
+
+      const reversed = await tx.balanceAccount.updateMany({
+        where: { id: account.id, pending: { gte: existing.amount } },
+        data: {
+          pending: { decrement: existing.amount },
+          available: { increment: existing.amount },
+        },
+      });
+      if (reversed.count === 0) {
+        throw new LedgerError('Insufficient pending balance to reverse withdrawal.', 400);
+      }
+
+      await tx.ledgerEntry.create({
+        data: {
+          accountId: account.id,
+          type: 'REWARD_REVERSED',
+          direction: 'CREDIT',
+          amount: existing.amount,
+          currency: 'USDT',
+          referenceId: `withdrawal_${existing.id}`,
+          description: `Withdrawal rejected: ${reason || 'Admin rejected'}. Funds returned to available balance.`,
+        },
+      });
+
+      return tx.withdrawal.findUniqueOrThrow({ where: { id: withdrawalId } });
+    });
+  }
+
+  /**
    * Moves available balance to pending during withdrawal request
    */
   static async recordWithdrawalRequest(
@@ -136,17 +497,24 @@ export class LedgerService {
         where: { userId },
       });
 
-      if (!account || account.available < amount) {
+      if (!account) {
         throw new Error('Insufficient available balance for withdrawal.');
       }
 
-      // Update balances
-      const updatedAccount = await tx.balanceAccount.update({
-        where: { id: account.id },
+      const debited = await tx.balanceAccount.updateMany({
+        where: { id: account.id, available: { gte: amount } },
         data: {
           available: { decrement: amount },
           pending: { increment: amount },
         },
+      });
+
+      if (debited.count === 0) {
+        throw new Error('Insufficient available balance for withdrawal.');
+      }
+
+      const updatedAccount = await tx.balanceAccount.findUniqueOrThrow({
+        where: { id: account.id },
       });
 
       // Ledger audit entry

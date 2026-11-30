@@ -148,12 +148,42 @@ export class VerificationService {
         },
       });
     } else {
-      await prisma.proof.update({
-        where: { taskInstanceId },
+      const claimedProof = await prisma.proof.updateMany({
+        where: { taskInstanceId, status: 'PENDING' },
         data: {
           status: 'VERIFIED',
           verifiedAt: new Date(),
         },
+      });
+      if (claimedProof.count === 0) {
+        throw new Error('Proof has already been processed.');
+      }
+    }
+
+    const slotClaim = await prisma.campaign.updateMany({
+      where: {
+        id: campaign.id,
+        completedSlots: { lt: campaign.targetSlots },
+      },
+      data: {
+        completedSlots: { increment: 1 },
+      },
+    });
+
+    if (slotClaim.count === 0) {
+      if (proofPayload === null) {
+        await prisma.proof.updateMany({
+          where: { taskInstanceId, status: 'VERIFIED' },
+          data: { status: 'PENDING', verifiedAt: null },
+        });
+      }
+      throw new Error('Campaign has already reached maximum target slots');
+    }
+
+    if (campaign.completedSlots + 1 >= campaign.targetSlots) {
+      await prisma.campaign.updateMany({
+        where: { id: campaign.id, completedSlots: { gte: campaign.targetSlots }, status: 'ACTIVE' },
+        data: { status: 'COMPLETED' },
       });
     }
 
@@ -162,17 +192,6 @@ export class VerificationService {
       data: {
         status: 'APPROVED',
         completedAt: new Date(),
-      },
-    });
-
-    await prisma.campaign.update({
-      where: { id: campaign.id },
-      data: {
-        completedSlots: { increment: 1 },
-        status:
-          campaign.completedSlots + 1 >= campaign.targetSlots
-            ? 'COMPLETED'
-            : campaign.status,
       },
     });
 

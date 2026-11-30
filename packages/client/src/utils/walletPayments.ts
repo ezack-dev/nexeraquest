@@ -30,6 +30,9 @@ export function buildExplorerTxUrl(network: string, txHash: string): string | nu
   if (net === 'ARBITRUM' && /^0x[a-fA-F0-9]{64}$/.test(txHash.trim())) {
     return `https://arbiscan.io/tx/${encodeURIComponent(txHash.trim())}`;
   }
+  if (net === 'POLYGON' && /^0x[a-fA-F0-9]{64}$/.test(txHash.trim())) {
+    return `https://polygonscan.com/tx/${encodeURIComponent(txHash.trim())}`;
+  }
   return null;
 }
 

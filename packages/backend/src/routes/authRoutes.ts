@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import crypto from 'crypto';
+import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { TrustService } from '../services/trustService.js';
 import { TelegramBotService } from '../services/telegramBot.js';
@@ -13,22 +14,40 @@ import {
 
 export const authRouter = Router();
 
+const MAX_AUTH_AGE_SECONDS = 86400;
+const MAX_FUTURE_SKEW_SECONDS = 300;
+
+function safeHexEqual(actualHex: string, expectedHex: string): boolean {
+  if (!/^[a-f0-9]+$/i.test(actualHex) || !/^[a-f0-9]+$/i.test(expectedHex)) {
+    return false;
+  }
+  const actualBuf = Buffer.from(actualHex.toLowerCase(), 'hex');
+  const expectedBuf = Buffer.from(expectedHex.toLowerCase(), 'hex');
+  if (actualBuf.length === 0 || actualBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
 /**
- * Validates Telegram Mini App initData hash using WebAppData HMAC-SHA256
+ * Validates Telegram Mini App initData hash using WebAppData HMAC-SHA256.
+ * Always fails closed when TELEGRAM_BOT_TOKEN is missing or uses a mock prefix.
  */
 function verifyTelegramWebAppData(initData: string, botToken: string): boolean {
   if (!initData || !botToken || botToken.startsWith('mock_')) {
-    return true;
+    return false;
   }
 
   try {
     const urlParams = new URLSearchParams(initData);
     const hash = urlParams.get('hash');
-    const authDate = Number(urlParams.get('auth_date') || '0');
-    if (!hash) return false;
+    const authDate = Number(urlParams.get('auth_date'));
+    if (!hash || !Number.isFinite(authDate) || authDate <= 0) {
+      return false;
+    }
 
-    // Reject expired initData older than 24 hours
-    if (authDate > 0 && Math.floor(Date.now() / 1000) - authDate > 86400) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (nowSec - authDate > MAX_AUTH_AGE_SECONDS || authDate - nowSec > MAX_FUTURE_SKEW_SECONDS) {
       return false;
     }
 
@@ -41,7 +60,7 @@ function verifyTelegramWebAppData(initData: string, botToken: string): boolean {
     const secretKey = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
     const calculateHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
 
-    return calculateHash === hash;
+    return safeHexEqual(hash, calculateHash);
   } catch {
     return false;
   }
@@ -50,20 +69,25 @@ function verifyTelegramWebAppData(initData: string, botToken: string): boolean {
 /**
  * Validates Telegram Login Widget payload using SHA256(botToken) HMAC-SHA256
  */
-function verifyTelegramLoginWidget(payload: Record<string, any>, botToken: string): boolean {
+function verifyTelegramLoginWidget(payload: Record<string, unknown>, botToken: string): boolean {
   if (!botToken || botToken.startsWith('mock_')) {
     return false;
   }
 
   try {
-    const { hash, auth_date, id } = payload;
-    if (!hash || !id || !auth_date) return false;
-
-    if (Math.floor(Date.now() / 1000) - Number(auth_date) > 86400) {
+    const hash = typeof payload.hash === 'string' ? payload.hash : '';
+    const authDate = Number(payload.auth_date);
+    const id = payload.id;
+    if (!hash || !id || !Number.isFinite(authDate) || authDate <= 0) {
       return false;
     }
 
-    const allowedFields = ['auth_date', 'first_name', 'id', 'last_name', 'photo_url', 'username'];
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (nowSec - authDate > MAX_AUTH_AGE_SECONDS || authDate - nowSec > MAX_FUTURE_SKEW_SECONDS) {
+      return false;
+    }
+
+    const allowedFields = ['auth_date', 'first_name', 'id', 'last_name', 'photo_url', 'username'] as const;
     const dataCheckArr = allowedFields
       .filter((k) => payload[k] !== undefined && payload[k] !== null && payload[k] !== '')
       .sort()
@@ -73,7 +97,7 @@ function verifyTelegramLoginWidget(payload: Record<string, any>, botToken: strin
     const secretKey = crypto.createHash('sha256').update(botToken).digest();
     const calculatedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
 
-    return calculatedHash === hash;
+    return safeHexEqual(hash, calculatedHash);
   } catch {
     return false;
   }
@@ -110,9 +134,10 @@ async function upsertTelegramUser(params: {
     const genRefCode = `NQ${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
 
     let referredById: string | undefined = undefined;
-    if (params.referralCode) {
+    const normalizedRefCode = params.referralCode?.trim().toUpperCase();
+    if (normalizedRefCode) {
       const referrer = await prisma.user.findUnique({
-        where: { referralCode: params.referralCode },
+        where: { referralCode: normalizedRefCode },
       });
       if (referrer) referredById = referrer.id;
     }
@@ -179,7 +204,20 @@ async function upsertTelegramUser(params: {
   return user;
 }
 
-function formatUserResponse(user: any, authMode?: string) {
+interface ResponseUserInput {
+  id: string;
+  telegramId: string;
+  username: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  photoUrl: string | null;
+  trustScore: number;
+  status: string;
+  referralCode: string;
+  balanceAccount: unknown;
+}
+
+function formatUserResponse(user: ResponseUserInput, authMode?: string) {
   return {
     id: user.id,
     telegramId: user.telegramId,
@@ -194,6 +232,34 @@ function formatUserResponse(user: any, authMode?: string) {
     isAdmin: computeIsAdmin(user, authMode),
   };
 }
+
+const telegramAuthBodySchema = z.object({
+  initData: z.string().max(8192).optional(),
+  mockUser: z
+    .object({
+      telegramId: z.string().trim().min(1).max(64).optional(),
+      username: z.string().trim().min(1).max(64).optional(),
+      firstName: z.string().trim().min(1).max(64).optional(),
+      lastName: z.string().trim().max(64).optional(),
+      photoUrl: z.string().max(512).optional(),
+    })
+    .optional(),
+  referralCode: z.string().trim().max(64).optional(),
+});
+
+const telegramWidgetBodySchema = z.object({
+  widgetData: z.record(z.unknown()),
+  referralCode: z.string().trim().max(64).optional(),
+});
+
+const sessionRestoreBodySchema = z.object({
+  sessionToken: z.string().trim().min(1),
+});
+
+const referralBindBodySchema = z.object({
+  userId: z.string().trim().min(1).optional(),
+  referralCode: z.string().trim().min(1).max(64),
+});
 
 /**
  * GET /api/auth/config
@@ -229,7 +295,13 @@ authRouter.get('/config', async (_req: Request, res: Response): Promise<void> =>
  */
 authRouter.post('/telegram', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { initData, mockUser, referralCode } = req.body;
+    const parsedBody = telegramAuthBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'Invalid Telegram authentication payload.' });
+      return;
+    }
+
+    const { initData, mockUser, referralCode } = parsedBody.data;
     const botToken = process.env.TELEGRAM_BOT_TOKEN || 'mock_token';
     const demoEnabled = process.env.ENABLE_DEMO_AUTH !== 'false';
 
@@ -250,16 +322,28 @@ authRouter.post('/telegram', async (req: Request, res: Response): Promise<void> 
 
       const params = new URLSearchParams(initData);
       const userParam = params.get('user');
-      if (userParam) {
-        const parsed = JSON.parse(userParam);
-        telegramId = parsed.id?.toString();
-        username = parsed.username || `tg_${telegramId}`;
-        firstName = parsed.first_name || '';
-        lastName = parsed.last_name || '';
-        photoUrl = parsed.photo_url !== undefined ? sanitizePhotoUrl(parsed.photo_url) : undefined;
-        isRealTelegram = true;
-        authMode = 'telegram_miniapp';
+      if (!userParam) {
+        res.status(400).json({ error: 'Missing Telegram user profile in initData' });
+        return;
       }
+
+      let parsedUser: Record<string, unknown>;
+      try {
+        parsedUser = JSON.parse(userParam) as Record<string, unknown>;
+      } catch {
+        res.status(400).json({ error: 'Malformed Telegram user payload' });
+        return;
+      }
+
+      telegramId = parsedUser.id !== undefined ? String(parsedUser.id) : '';
+      username = typeof parsedUser.username === 'string' && parsedUser.username
+        ? parsedUser.username
+        : `tg_${telegramId}`;
+      firstName = typeof parsedUser.first_name === 'string' ? parsedUser.first_name : '';
+      lastName = typeof parsedUser.last_name === 'string' ? parsedUser.last_name : '';
+      photoUrl = parsedUser.photo_url !== undefined ? sanitizePhotoUrl(parsedUser.photo_url) : undefined;
+      isRealTelegram = true;
+      authMode = 'telegram_miniapp';
     } else if (demoEnabled) {
       if (mockUser) {
         telegramId = mockUser.telegramId || `demo_${Date.now()}`;
@@ -298,9 +382,10 @@ authRouter.post('/telegram', async (req: Request, res: Response): Promise<void> 
       authMode,
       sessionToken: signSessionToken(user.id, authMode),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Authentication failed';
     console.error('Auth error:', error);
-    res.status(500).json({ error: error.message || 'Authentication failed' });
+    res.status(500).json({ error: message });
   }
 });
 
@@ -316,18 +401,28 @@ authRouter.post('/telegram-widget', async (req: Request, res: Response): Promise
       return;
     }
 
-    const { widgetData, referralCode } = req.body;
-    if (!widgetData || !verifyTelegramLoginWidget(widgetData, botToken)) {
+    const parsedBody = telegramWidgetBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'Invalid Telegram widget payload.' });
+      return;
+    }
+
+    const { widgetData, referralCode } = parsedBody.data;
+    if (!verifyTelegramLoginWidget(widgetData, botToken)) {
       res.status(401).json({ error: 'Invalid or expired Telegram Login Widget signature.' });
       return;
     }
 
     const telegramId = String(widgetData.id);
+    const widgetUsername = typeof widgetData.username === 'string' && widgetData.username ? widgetData.username : `tg_${telegramId}`;
+    const widgetFirstName = typeof widgetData.first_name === 'string' && widgetData.first_name ? widgetData.first_name : 'Telegram';
+    const widgetLastName = typeof widgetData.last_name === 'string' ? widgetData.last_name : '';
+
     const user = await upsertTelegramUser({
       telegramId,
-      username: widgetData.username || `tg_${telegramId}`,
-      firstName: widgetData.first_name || 'Telegram',
-      lastName: widgetData.last_name || '',
+      username: widgetUsername,
+      firstName: widgetFirstName,
+      lastName: widgetLastName,
       photoUrl: widgetData.photo_url !== undefined ? sanitizePhotoUrl(widgetData.photo_url) : undefined,
       isRealTelegram: true,
       clearMissingPhoto: true,
@@ -339,9 +434,10 @@ authRouter.post('/telegram-widget', async (req: Request, res: Response): Promise
       authMode: 'telegram_widget',
       sessionToken: signSessionToken(user.id, 'telegram_widget'),
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Telegram widget authentication failed';
     console.error('Telegram Widget Auth error:', error);
-    res.status(500).json({ error: error.message || 'Telegram widget authentication failed' });
+    res.status(500).json({ error: message });
   }
 });
 
@@ -351,15 +447,20 @@ authRouter.post('/telegram-widget', async (req: Request, res: Response): Promise
  */
 authRouter.post('/session', async (req: Request, res: Response): Promise<void> => {
   try {
-    const { sessionToken } = req.body;
-    if (!sessionToken) {
+    const parsedBody = sessionRestoreBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
       res.status(401).json({ error: 'Missing session token' });
       return;
     }
 
-    const decoded = verifySessionToken(String(sessionToken));
+    const decoded = verifySessionToken(parsedBody.data.sessionToken);
     if (!decoded) {
       res.status(401).json({ error: 'Invalid or expired session token' });
+      return;
+    }
+
+    if (decoded.mode === 'demo' && process.env.ENABLE_DEMO_AUTH === 'false') {
+      res.status(401).json({ error: 'Demo sessions are disabled in strict mode.' });
       return;
     }
 
@@ -377,8 +478,9 @@ authRouter.post('/session', async (req: Request, res: Response): Promise<void> =
       user: formatUserResponse(user, decoded.mode),
       authMode: decoded.mode,
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Session restoration failed';
+    res.status(500).json({ error: message });
   }
 });
 
@@ -421,8 +523,9 @@ authRouter.post('/admin-login', async (req: Request, res: Response): Promise<voi
       authMode: 'admin_passcode',
       sessionToken: signSessionToken(user.id, 'admin_passcode'),
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Admin login failed';
+    res.status(500).json({ error: message });
   }
 });
 
@@ -432,12 +535,15 @@ authRouter.post('/admin-login', async (req: Request, res: Response): Promise<voi
  */
 authRouter.post('/referral/bind', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { userId, referralCode } = req.body;
-    const effectiveUserId = userId || req.auth!.userId;
-    if (!effectiveUserId || !referralCode) {
-      res.status(400).json({ error: 'Missing userId or referralCode' });
+    const parsedBody = referralBindBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'Missing or invalid referralCode' });
       return;
     }
+
+    const { userId, referralCode } = parsedBody.data;
+    const effectiveUserId = userId || req.auth!.userId;
+    const normalizedCode = referralCode.toUpperCase();
 
     if (effectiveUserId !== req.auth!.userId && !req.auth!.isAdmin) {
       res.status(403).json({ error: 'You can only bind a referral for your own account.' });
@@ -455,7 +561,7 @@ authRouter.post('/referral/bind', requireAuth, async (req: Request, res: Respons
       return;
     }
 
-    const referrer = await prisma.user.findUnique({ where: { referralCode } });
+    const referrer = await prisma.user.findUnique({ where: { referralCode: normalizedCode } });
     if (!referrer) {
       res.status(404).json({ error: 'Invalid referral code' });
       return;
@@ -473,7 +579,8 @@ authRouter.post('/referral/bind', requireAuth, async (req: Request, res: Respons
     });
 
     res.json({ success: true, referredById: updated.referredById });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to bind referral code';
+    res.status(500).json({ error: message });
   }
 });

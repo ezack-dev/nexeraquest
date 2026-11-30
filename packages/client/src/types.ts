@@ -1,9 +1,9 @@
 export interface User {
   id: string;
   telegramId: string;
-  username?: string;
-  firstName?: string;
-  lastName?: string;
+  username?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
   photoUrl?: string | null;
   trustScore: number;
   status: 'ACTIVE' | 'FROZEN' | 'SUSPENDED';
@@ -124,4 +124,51 @@ export interface AuditSummary {
   totalCampaignEscrowLiability: number;
   isBalanced: boolean;
   totalEntriesCount: number;
+}
+
+export interface LeaderboardEntry {
+  id: string;
+  username?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  photoUrl?: string | null;
+  trustScore: number;
+  completedQuests: number;
+}
+
+export interface AdminUserRecord {
+  id: string;
+  telegramId: string;
+  username?: string | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  photoUrl?: string | null;
+  status: 'ACTIVE' | 'FROZEN' | 'SUSPENDED';
+  trustScore: number;
+  referralCode: string;
+  createdAt: string;
+  balance: {
+    available: number;
+    pending: number;
+    withdrawn: number;
+  };
+  referralsCount: number;
+  completedQuests: number;
+}
+
+export interface AuditEventRecord {
+  id: string;
+  actorId: string;
+  actorRole: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details?: string | null;
+  createdAt: string;
+}
+
+export interface AdminLedgerEntryRecord extends LedgerEntry {
+  campaignId?: string | null;
+  campaign?: { title: string } | null;
+  account?: { user?: { username?: string | null; telegramId: string } | null } | null;
 }

@@ -1,9 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
-import { AuditSummary, FraudCase, Campaign } from '../../types.js';
+import {
+  AuditSummary,
+  FraudCase,
+  Campaign,
+  AdminUserRecord,
+  AuditEventRecord,
+  AdminLedgerEntryRecord,
+} from '../../types.js';
 import { MonitorView } from '../MonitorView.js';
 import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
+import { UserAvatar } from '../UserAvatar.js';
 import {
   buildTonkeeperTransferUrl,
   sendArbitrumUsdtViaBrowserWallet,
@@ -17,17 +25,25 @@ import {
   RefreshCw,
   ExternalLink,
   Wallet,
+  Search,
+  Download,
 } from 'lucide-react';
 
 export const AdminConsoleView: React.FC = () => {
   const { refreshAuthConfig } = useAuth();
   const [activeTab, setActiveTab] = useState<
-    'proofs' | 'withdrawals' | 'fraud' | 'campaigns' | 'audit' | 'settings' | 'monitor'
+    'proofs' | 'withdrawals' | 'fraud' | 'campaigns' | 'users' | 'events' | 'audit' | 'settings' | 'monitor'
   >('proofs');
   const [proofs, setProofs] = useState<any[]>([]);
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [fraudCases, setFraudCases] = useState<FraudCase[]>([]);
   const [pendingCampaigns, setPendingCampaigns] = useState<Campaign[]>([]);
+  const [usersList, setUsersList] = useState<AdminUserRecord[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [userStatusFilter, setUserStatusFilter] = useState<'ALL' | 'ACTIVE' | 'FROZEN' | 'SUSPENDED'>('ALL');
+  const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+  const [auditEvents, setAuditEvents] = useState<AuditEventRecord[]>([]);
+  const [exportingLedger, setExportingLedger] = useState(false);
   const [audit, setAudit] = useState<AuditSummary | null>(null);
   const [referralEnabled, setReferralEnabled] = useState<boolean>(false);
   const [referralBonusInput, setReferralBonusInput] = useState<string>('1.00');
@@ -50,15 +66,19 @@ export const AdminConsoleView: React.FC = () => {
   const [txHashInput, setTxHashInput] = useState('');
   const [authorizingPayout, setAuthorizingPayout] = useState(false);
 
-  const loadData = async () => {
+  const loadData = async (qOverride?: string, statusOverride?: string) => {
     try {
-      const [pr, wd, fr, pc, ad, cfg] = await Promise.all([
+      const q = qOverride !== undefined ? qOverride : userSearch;
+      const st = statusOverride !== undefined ? statusOverride : userStatusFilter;
+      const [pr, wd, fr, pc, ad, cfg, us, ev] = await Promise.all([
         api.getPendingProofs(),
         api.getPendingWithdrawals(),
         api.getFraudCases(),
         api.getPendingCampaigns(),
         api.getLedgerAudit(),
         api.getAdminSettings(),
+        api.getAdminUsers(q, st).catch(() => []),
+        api.getAdminAuditEvents(60).catch(() => []),
       ]);
 
       setProofs(pr);
@@ -66,10 +86,66 @@ export const AdminConsoleView: React.FC = () => {
       setFraudCases(fr);
       setPendingCampaigns(pc);
       setAudit(ad);
+      setUsersList(us);
+      setAuditEvents(ev);
       setReferralEnabled(Boolean(cfg.referralBonusEnabled));
       setReferralBonusInput(Number(cfg.referralBonusAmount ?? 1.0).toFixed(2));
     } catch (err) {
       console.error('Failed to load admin data:', err);
+    }
+  };
+
+  const handleUpdateUserStatus = async (
+    targetUser: AdminUserRecord,
+    nextStatus: 'ACTIVE' | 'FROZEN' | 'SUSPENDED'
+  ) => {
+    try {
+      setUpdatingUserId(targetUser.id);
+      await api.updateAdminUserStatus(targetUser.id, nextStatus, `Admin changed status to ${nextStatus}`);
+      setBanner({
+        type: 'success',
+        text: `Updated @${targetUser.username || targetUser.telegramId} status to ${nextStatus}.`,
+      });
+      await loadData();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err.message });
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  const handleDownloadLedgerCsv = async () => {
+    try {
+      setExportingLedger(true);
+      const entries: AdminLedgerEntryRecord[] = await api.getAdminLedgerEntries(500);
+      const headers = ['ID', 'Timestamp', 'Type', 'Direction', 'Amount', 'Currency', 'Campaign', 'User', 'Reference', 'Description'];
+      const rows = entries.map((e) => [
+        `"${e.id}"`,
+        `"${e.timestamp}"`,
+        `"${e.type}"`,
+        `"${e.direction}"`,
+        e.amount.toFixed(2),
+        `"${e.currency}"`,
+        `"${(e.campaign?.title || '').replace(/"/g, '""')}"`,
+        `"${(e.account?.user?.username ? '@' + e.account.user.username : e.account?.user?.telegramId || '').replace(/"/g, '""')}"`,
+        `"${(e.referenceId || '').replace(/"/g, '""')}"`,
+        `"${(e.description || '').replace(/"/g, '""')}"`,
+      ]);
+      const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `nexeraquest_ledger_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setBanner({ type: 'success', text: `Exported ${entries.length} ledger records to CSV.` });
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err.message || 'Failed to export ledger CSV' });
+    } finally {
+      setExportingLedger(false);
     }
   };
 
@@ -183,7 +259,7 @@ export const AdminConsoleView: React.FC = () => {
 
         <button
           type="button"
-          onClick={loadData}
+          onClick={() => loadData()}
           className="nq-btn-secondary px-3.5 py-2.5 rounded-xl text-xs font-medium transition inline-flex items-center justify-center gap-1.5 self-start sm:self-auto min-h-[40px]"
         >
           <RefreshCw className="w-3.5 h-3.5 text-[#38BDF8]" />
@@ -271,6 +347,8 @@ export const AdminConsoleView: React.FC = () => {
           { id: 'withdrawals', label: `Payouts (${withdrawals.length})` },
           { id: 'fraud', label: `Risk Queue (${fraudCases.length})` },
           { id: 'campaigns', label: `Campaigns (${pendingCampaigns.length})` },
+          { id: 'users', label: `Users (${usersList.length})` },
+          { id: 'events', label: `Audit Log (${auditEvents.length})` },
           { id: 'audit', label: 'Balance Sheet' },
           { id: 'settings', label: 'Settings' },
           { id: 'monitor', label: 'Monitor' },
@@ -531,6 +609,181 @@ export const AdminConsoleView: React.FC = () => {
           </div>
         )}
 
+        {activeTab === 'users' && (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <h2 className="font-display text-sm font-bold text-white uppercase tracking-[0.06em]">
+                Contributor Directory
+              </h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  loadData();
+                }}
+                className="flex flex-wrap items-center gap-2"
+              >
+                <div className="relative flex-1 sm:w-56">
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Handle, Telegram ID, ref code..."
+                    className="w-full pl-8 pr-3 py-1.5 bg-[#07090F] border border-white/[0.08] rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
+                  />
+                </div>
+                <select
+                  value={userStatusFilter}
+                  onChange={(e) => {
+                    const next = e.target.value as 'ALL' | 'ACTIVE' | 'FROZEN' | 'SUSPENDED';
+                    setUserStatusFilter(next);
+                    loadData(userSearch, next);
+                  }}
+                  className="bg-[#07090F] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-[#38BDF8]"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="FROZEN">Frozen</option>
+                  <option value="SUSPENDED">Suspended</option>
+                </select>
+                <button
+                  type="submit"
+                  className="nq-btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium"
+                >
+                  Search
+                </button>
+              </form>
+            </div>
+
+            {usersList.length === 0 ? (
+              <div className="py-12 text-center text-[13px] text-slate-500">
+                No matching contributors found.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {usersList.map((u) => (
+                  <div
+                    key={u.id}
+                    className="nq-inset p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <UserAvatar
+                        user={u}
+                        sizeClass="w-10 h-10"
+                        roundedClass="rounded-xl"
+                        textClass="text-xs"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm font-semibold text-white truncate">
+                            {u.username ? `@${u.username}` : u.firstName || 'User'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                              u.status === 'ACTIVE'
+                                ? 'bg-[#34F5BE]/10 text-[#34F5BE] border-[#34F5BE]/20'
+                                : u.status === 'FROZEN'
+                                ? 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                                : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                            }`}
+                          >
+                            {u.status}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                            TG {u.telegramId}
+                          </span>
+                        </div>
+                        <p className="text-xs font-mono text-slate-400 tabular-nums mt-1">
+                          Trust {u.trustScore}/100 · {u.completedQuests} quests · {u.referralsCount} refs · Avail ${u.balance.available.toFixed(2)} · Withdrawn ${u.balance.withdrawn.toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {u.status !== 'ACTIVE' && (
+                        <button
+                          type="button"
+                          disabled={updatingUserId === u.id}
+                          onClick={() => handleUpdateUserStatus(u, 'ACTIVE')}
+                          className="nq-btn-mint px-3 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50"
+                        >
+                          Activate
+                        </button>
+                      )}
+                      {u.status === 'ACTIVE' && (
+                        <button
+                          type="button"
+                          disabled={updatingUserId === u.id}
+                          onClick={() => handleUpdateUserStatus(u, 'FROZEN')}
+                          className="nq-btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium text-amber-300 disabled:opacity-50"
+                        >
+                          Freeze
+                        </button>
+                      )}
+                      {u.status !== 'SUSPENDED' && (
+                        <button
+                          type="button"
+                          disabled={updatingUserId === u.id}
+                          onClick={() => handleUpdateUserStatus(u, 'SUSPENDED')}
+                          className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-lg text-xs font-medium disabled:opacity-50"
+                        >
+                          Suspend
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'events' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-white uppercase tracking-[0.06em]">
+                Platform Audit Log
+              </h2>
+              <span className="text-xs font-mono text-slate-500 tabular-nums">
+                {auditEvents.length} recent events
+              </span>
+            </div>
+
+            {auditEvents.length === 0 ? (
+              <div className="py-12 text-center text-[13px] text-slate-500">
+                No admin audit events logged yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {auditEvents.map((evt) => (
+                  <div
+                    key={evt.id}
+                    className="nq-inset p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-[#38BDF8]">{evt.action}</span>
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white/[0.05] text-slate-300">
+                          {evt.targetType}:{evt.targetId.slice(0, 8)}
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-500">
+                          by {evt.actorId}
+                        </span>
+                      </div>
+                      {evt.details && (
+                        <p className="text-[11px] font-mono text-slate-400 break-all">{evt.details}</p>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-500 shrink-0 tabular-nums">
+                      {new Date(evt.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {activeTab === 'audit' && audit && (
           <div className="space-y-5">
             <div className="nq-vault-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -540,15 +793,26 @@ export const AdminConsoleView: React.FC = () => {
                   Reconciles campaign deposits against earned rewards, platform fees, and payouts.
                 </p>
               </div>
-              <div
-                className={`px-3 py-1.5 rounded-full border font-mono text-xs font-medium inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 ${
-                  audit.isBalanced
-                    ? 'bg-[#34F5BE]/10 border-[#34F5BE]/25 text-[#34F5BE]'
-                    : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{audit.isBalanced ? 'Balanced' : 'Audit Mismatch'}</span>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                <button
+                  type="button"
+                  disabled={exportingLedger}
+                  onClick={handleDownloadLedgerCsv}
+                  className="nq-btn-secondary px-3 py-1.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  <span>{exportingLedger ? 'Exporting...' : 'Download Ledger CSV'}</span>
+                </button>
+                <div
+                  className={`px-3 py-1.5 rounded-full border font-mono text-xs font-medium inline-flex items-center gap-1.5 ${
+                    audit.isBalanced
+                      ? 'bg-[#34F5BE]/10 border-[#34F5BE]/25 text-[#34F5BE]'
+                      : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
+                  }`}
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{audit.isBalanced ? 'Balanced' : 'Audit Mismatch'}</span>
+                </div>
               </div>
             </div>
 

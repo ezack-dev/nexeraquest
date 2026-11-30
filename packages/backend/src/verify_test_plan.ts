@@ -977,6 +977,212 @@ async function runTestPlan() {
     assert.equal(profA_refCount.data.stats.referralsCount, 2); // User B + User E both counted!
     console.log('✅ REF-01 / SHOT-01: Referral OFF-by-default tracking + Admin enable -> one-time +$1.00 bonus verified.');
 
+    // =========================================================================
+    // TEST SUITE 9: SECURITY, IDEMPOTENCY & CONCURRENCY REGRESSION CHECKS
+    // =========================================================================
+    // 1. Fail-closed Telegram initData & /session demo guard when ENABLE_DEMO_AUTH="false"
+    const savedDemoAuth = process.env.ENABLE_DEMO_AUTH;
+    const savedBotTok = process.env.TELEGRAM_BOT_TOKEN;
+    try {
+      process.env.ENABLE_DEMO_AUTH = 'false';
+      process.env.TELEGRAM_BOT_TOKEN = 'mock_bot_token_nexeraquest';
+
+      const forgedAdminInit = `user=${encodeURIComponent(JSON.stringify({ id: 7314935431, username: 'forged' }))}`;
+      const forgedRes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', { initData: forgedAdminInit });
+      assert.equal(forgedRes.status, 401);
+
+      const demoSessRes = await apiCall(baseUrl, '/api/auth/session', 'POST', { sessionToken: userAToken });
+      assert.equal(demoSessRes.status, 401);
+    } finally {
+      if (savedDemoAuth === undefined) delete process.env.ENABLE_DEMO_AUTH;
+      else process.env.ENABLE_DEMO_AUTH = savedDemoAuth;
+      if (savedBotTok === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = savedBotTok;
+    }
+
+    // 2. Non-string payloads & Zod enum validation guards (400, never 500 or wrong else-branch)
+    const badBindRes = await apiCall(baseUrl, '/api/auth/referral/bind', 'POST', { referralCode: 12345 }, userCToken);
+    assert.equal(badBindRes.status, 400);
+
+    const badVerifyPayload = await apiCall(baseUrl, `/api/tasks/${startE1.data.taskInstance.id}/verify`, 'POST', { payload: 123 }, userEToken);
+    assert.equal(badVerifyPayload.status, 400);
+
+    const badProofEnum = await apiCall(baseUrl, `/api/admin/proofs/${proofE2.id}/decision`, 'POST', { decision: 'TYPO' }, adminToken);
+    assert.equal(badProofEnum.status, 400);
+
+    const badCampReviewEnum = await apiCall(baseUrl, `/api/admin/campaigns/${fbCamp.id}/review`, 'POST', { action: 'TYPO' }, adminToken);
+    assert.equal(badCampReviewEnum.status, 400);
+
+    // 3. Campaign funding idempotency, negative budget rejection & filter safety
+    const doubleFund = await apiCall(baseUrl, `/api/campaigns/${fbCamp.id}/fund`, 'POST', {}, adminToken);
+    assert.equal(doubleFund.status, 400);
+
+    const negCamp = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        projectId: project.id,
+        title: 'Negative Budget Exploit',
+        rewardPerAction: -5,
+        targetSlots: 10,
+      },
+      adminToken
+    );
+    assert.equal(negCamp.status, 400);
+
+    const nanFilterRes = await apiCall(baseUrl, '/api/campaigns?minReward=notanumber');
+    assert.equal(nanFilterRes.status, 200);
+
+    // 4. Unsupported payout network block + parallel withdrawal race check (no orphaned REQUESTED row)
+    const unsupportedNetWd = await apiCall(
+      baseUrl,
+      '/api/user/withdraw',
+      'POST',
+      {
+        amount: 1.0,
+        destinationAddress: '0x1111111111111111111111111111111111111111',
+        network: 'BSC',
+      },
+      userAToken
+    );
+    assert.equal(unsupportedNetWd.status, 400);
+
+    const [raceWd1, raceWd2] = await Promise.all([
+      apiCall(
+        baseUrl,
+        '/api/user/withdraw',
+        'POST',
+        {
+          amount: 3.0,
+          destinationAddress: 'UQBvW8Z5huBkMJYdn3PCDnHoKKUWaFVOTzn0_rum0LN3ERA2',
+          network: 'TON',
+        },
+        userAToken
+      ),
+      apiCall(
+        baseUrl,
+        '/api/user/withdraw',
+        'POST',
+        {
+          amount: 3.0,
+          destinationAddress: 'UQBvW8Z5huBkMJYdn3PCDnHoKKUWaFVOTzn0_rum0LN3ERA2',
+          network: 'TON',
+        },
+        userAToken
+      ),
+    ]);
+    const raceStatuses = [raceWd1.status, raceWd2.status].sort();
+    assert.deepEqual(raceStatuses, [201, 400]);
+
+    const activeWdAfterRace = await prisma.withdrawal.findMany({
+      where: { userId: userA.id, status: 'REQUESTED' },
+    });
+    assert.equal(activeWdAfterRace.length, 1);
+
+    // Reject the winning withdrawal cleanly so User A's available balance returns to $5.00
+    const rejectRaceWinner = await apiCall(
+      baseUrl,
+      `/api/admin/withdrawals/${activeWdAfterRace[0].id}/reject`,
+      'POST',
+      { reason: 'Race test reversal check' },
+      adminToken
+    );
+    assert.equal(rejectRaceWinner.status, 200);
+    const balA_postRace = await apiCall(baseUrl, `/api/user/balance/${userA.id}`, 'GET', undefined, userAToken);
+    assert.equal(balA_postRace.data.available, 5.0);
+    assert.equal(balA_postRace.data.pending, 0.0);
+    console.log('✅ SEC-HARDEN: Fail-closed auth, Zod enums, duplicate funding block, & atomic withdrawal race verified.');
+
+    // =========================================================================
+    // TEST SUITE 10: LIFECYCLE CONTROLS, TOP-UP, LEADERBOARD, AUDIT & BOT DM
+    // =========================================================================
+    const pauseRes = await apiCall(baseUrl, `/api/campaigns/${fbCamp.id}/pause`, 'POST', {}, adminToken);
+    assert.equal(pauseRes.status, 200);
+    assert.equal(pauseRes.data.campaign.status, 'PAUSED');
+
+    const publicFeedWhilePaused = await apiCall(baseUrl, '/api/campaigns?proofType=TEXT_RESPONSE');
+    assert.equal(publicFeedWhilePaused.status, 200);
+    assert.equal(publicFeedWhilePaused.data.some((c: any) => c.id === fbCamp.id), false);
+
+    const pausedTaskStart = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: fbCamp.id, userId: userC.id },
+      userCToken
+    );
+    assert.equal(pausedTaskStart.status, 400);
+
+    const resumeRes = await apiCall(baseUrl, `/api/campaigns/${fbCamp.id}/resume`, 'POST', {}, adminToken);
+    assert.equal(resumeRes.status, 200);
+    assert.equal(resumeRes.data.campaign.status, 'ACTIVE');
+
+    const topUpRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${fbCamp.id}/topup`,
+      'POST',
+      { additionalSlots: 10, depositRef: 'TOPUP_TX_10' },
+      adminToken
+    );
+    assert.equal(topUpRes.status, 200);
+    assert.equal(topUpRes.data.campaign.targetSlots, 15);
+    assert.equal(topUpRes.data.campaign.rewardPool, 45.0);
+    assert.equal(topUpRes.data.campaign.platformFee, 9.0);
+
+    const sortedFeed = await apiCall(baseUrl, '/api/campaigns?proofType=TEXT_RESPONSE&sort=reward_desc');
+    assert.equal(sortedFeed.status, 200);
+    assert.equal(sortedFeed.data.some((c: any) => c.id === fbCamp.id), true);
+
+    const lbRes = await apiCall(baseUrl, '/api/user/leaderboard');
+    assert.equal(lbRes.status, 200);
+    assert.ok(Array.isArray(lbRes.data) && lbRes.data.length > 0);
+    assert.equal(lbRes.data[0].telegramId, undefined); // Sensitive ID must never leak in public leaderboard
+
+    const origSendNotification = TelegramBotService.sendNotification;
+    const sentMessages: Array<{ telegramId: string; message: string }> = [];
+    TelegramBotService.sendNotification = async (telegramId: string, message: string) => {
+      sentMessages.push({ telegramId, message });
+    };
+    try {
+      const freezeUserRes = await apiCall(
+        baseUrl,
+        `/api/admin/users/${userD.id}/status`,
+        'POST',
+        { status: 'FROZEN', reason: 'Manual audit hold' },
+        adminToken
+      );
+      assert.equal(freezeUserRes.status, 200);
+      assert.equal(freezeUserRes.data.user.status, 'FROZEN');
+
+      const reactivateUserRes = await apiCall(
+        baseUrl,
+        `/api/admin/users/${userD.id}/status`,
+        'POST',
+        { status: 'ACTIVE', reason: 'Cleared' },
+        adminToken
+      );
+      assert.equal(reactivateUserRes.status, 200);
+      assert.equal(reactivateUserRes.data.user.status, 'ACTIVE');
+      assert.ok(sentMessages.some((m) => m.telegramId === '10004' && /Status Updated/i.test(m.message)));
+    } finally {
+      TelegramBotService.sendNotification = origSendNotification;
+    }
+
+    const adminUsersRes = await apiCall(baseUrl, '/api/admin/users?q=user_alpha', 'GET', undefined, adminToken);
+    assert.equal(adminUsersRes.status, 200);
+    assert.ok(adminUsersRes.data.some((u: any) => u.id === userA.id));
+
+    const auditEventsRes = await apiCall(baseUrl, '/api/admin/audit-events?limit=20', 'GET', undefined, adminToken);
+    assert.equal(auditEventsRes.status, 200);
+    assert.ok(auditEventsRes.data.some((e: any) => e.action === 'CAMPAIGN_TOPPED_UP'));
+    assert.ok(auditEventsRes.data.some((e: any) => e.action === 'USER_STATUS_UPDATED'));
+
+    const ledgerEntriesRes = await apiCall(baseUrl, '/api/admin/ledger/entries?limit=50', 'GET', undefined, adminToken);
+    assert.equal(ledgerEntriesRes.status, 200);
+    assert.ok(Array.isArray(ledgerEntriesRes.data) && ledgerEntriesRes.data.length > 0);
+    console.log('✅ IMP-ALL: Campaign pause/resume/top-up, filters, leaderboard, user directory, audit logs & notifications verified.');
+
     const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
     assert.equal(finalAudit.data.totalReferralBonuses, 1.0);

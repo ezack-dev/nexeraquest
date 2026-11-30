@@ -1,9 +1,83 @@
 import { Router, Request, Response } from 'express';
+import { z } from 'zod';
 import { prisma } from '../prisma.js';
-import { LedgerService } from '../services/ledgerService.js';
+import { LedgerError, LedgerService } from '../services/ledgerService.js';
 import { computeIsAdmin, requireAuth } from '../middleware/authMiddleware.js';
 
 export const userRouter = Router();
+
+/**
+ * GET /api/user/leaderboard
+ * Public reputation & verified quest leaderboard (no sensitive fields exposed)
+ */
+userRouter.get('/leaderboard', async (_req: Request, res: Response): Promise<void> => {
+  try {
+    const users = await prisma.user.findMany({
+      where: { status: 'ACTIVE' },
+      select: {
+        id: true,
+        username: true,
+        firstName: true,
+        lastName: true,
+        photoUrl: true,
+        trustScore: true,
+      },
+      orderBy: [{ trustScore: 'desc' }, { createdAt: 'asc' }],
+      take: 15,
+    });
+
+    const userIds = users.map((u) => u.id);
+    const approvedCounts =
+      userIds.length > 0
+        ? await prisma.taskInstance.groupBy({
+            by: ['userId'],
+            where: { userId: { in: userIds }, status: 'APPROVED' },
+            _count: { _all: true },
+          })
+        : [];
+
+    const countMap = new Map<string, number>();
+    for (const row of approvedCounts) {
+      countMap.set(row.userId, row._count._all);
+    }
+
+    const ranked = users
+      .map((u) => ({
+        id: u.id,
+        username: u.username,
+        firstName: u.firstName,
+        lastName: u.lastName,
+        photoUrl: u.photoUrl ?? null,
+        trustScore: u.trustScore,
+        completedQuests: countMap.get(u.id) || 0,
+      }))
+      .sort((a, b) => b.completedQuests - a.completedQuests || b.trustScore - a.trustScore)
+      .slice(0, 10);
+
+    res.json(ranked);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to load leaderboard';
+    res.status(500).json({ error: message });
+  }
+});
+
+const SUPPORTED_NETWORKS = ['TON', 'ARBITRUM', 'POLYGON'] as const;
+
+const withdrawBodySchema = z.object({
+  userId: z.string().trim().min(1).optional(),
+  amount: z.coerce.number().finite().min(0.5, 'Minimum withdrawal amount is 0.50 USDT').max(100_000),
+  destinationAddress: z.string().trim().min(1, 'Missing required withdrawal fields'),
+  network: z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .refine(
+      (v): v is (typeof SUPPORTED_NETWORKS)[number] =>
+        (SUPPORTED_NETWORKS as readonly string[]).includes(v),
+      'Unsupported payout network. Expected TON, ARBITRUM, or POLYGON.'
+    )
+    .optional(),
+});
 
 /**
  * GET /api/user/profile/:id
@@ -145,28 +219,27 @@ userRouter.get('/balance/:id', requireAuth, async (req: Request, res: Response):
  */
 userRouter.post('/withdraw', requireAuth, async (req: Request, res: Response): Promise<void> => {
   try {
-    const requestedUserId = req.body.userId;
-    const userId = requestedUserId || req.auth!.userId;
-    const { amount, destinationAddress, network } = req.body;
-
-    if (userId !== req.auth!.userId && !req.auth!.isAdmin) {
+    const requestedRawUserId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : undefined;
+    if (requestedRawUserId && requestedRawUserId !== req.auth!.userId && !req.auth!.isAdmin) {
       res.status(403).json({ error: 'Cannot submit withdrawal for another user.' });
       return;
     }
 
-    if (!userId || !amount || !destinationAddress) {
-      res.status(400).json({ error: 'Missing required withdrawal fields' });
+    const parsedBody = withdrawBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Invalid withdrawal fields' });
       return;
     }
 
-    const payoutAmount = parseFloat(amount);
-    if (isNaN(payoutAmount) || payoutAmount < 0.5) {
+    const userId = parsedBody.data.userId || req.auth!.userId;
+    const payoutAmount = Number(parsedBody.data.amount.toFixed(2));
+    if (!Number.isFinite(payoutAmount) || payoutAmount < 0.5) {
       res.status(400).json({ error: 'Minimum withdrawal amount is 0.50 USDT' });
       return;
     }
 
-    const selectedNet = (network || 'TON').toUpperCase();
-    const trimmedAddr = String(destinationAddress).trim();
+    const selectedNet = parsedBody.data.network || 'TON';
+    const trimmedAddr = parsedBody.data.destinationAddress;
     const evmRegex = /^0x[a-fA-F0-9]{40}$/;
     const tonRegex = /^((EQ|UQ|kQ|0Q)[A-Za-z0-9_-]{46}|0:[a-fA-F0-9]{64})$/;
 
@@ -180,49 +253,24 @@ userRouter.post('/withdraw', requireAuth, async (req: Request, res: Response): P
       return;
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { balanceAccount: true },
+    const withdrawal = await LedgerService.createAndReserveWithdrawal({
+      userId,
+      amount: payoutAmount,
+      network: selectedNet,
+      destinationAddress: trimmedAddr,
     });
-
-    if (!user || !user.balanceAccount) {
-      res.status(404).json({ error: 'User or balance account not found' });
-      return;
-    }
-
-    if (user.status === 'FROZEN' || user.status === 'SUSPENDED') {
-      res.status(403).json({ error: 'Account frozen. Withdrawals suspended.' });
-      return;
-    }
-
-    if (user.balanceAccount.available < payoutAmount) {
-      res.status(400).json({
-        error: `Insufficient available balance (${user.balanceAccount.available.toFixed(2)} USDT available).`,
-      });
-      return;
-    }
-
-    // 1. Create Withdrawal record in REQUESTED state
-    const withdrawal = await prisma.withdrawal.create({
-      data: {
-        userId,
-        amount: payoutAmount,
-        currency: 'USDT',
-        network: selectedNet,
-        destinationAddress: trimmedAddr,
-        status: 'REQUESTED',
-      },
-    });
-
-    // 2. Double-entry ledger movement (Available -> Pending)
-    await LedgerService.recordWithdrawalRequest(userId, withdrawal.id, payoutAmount);
 
     res.status(201).json({
       success: true,
       message: `Withdrawal request for ${payoutAmount.toFixed(2)} USDT submitted successfully.`,
       withdrawal,
     });
-  } catch (error: any) {
-    res.status(500).json({ error: error.message });
+  } catch (error: unknown) {
+    if (error instanceof LedgerError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Withdrawal failed';
+    res.status(500).json({ error: message });
   }
 });
