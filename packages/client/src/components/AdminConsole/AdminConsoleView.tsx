@@ -410,11 +410,11 @@ export const AdminConsoleView: React.FC = () => {
                             }`}
                           >
                             {handleMatches
-                              ? `✓ X @${boundX} matched`
+                              ? `✓ X @${boundX} matched${p.taskInstance?.user?.xVerified ? ' · Bio Verified' : ''}`
                               : handleMismatch
                               ? `⚠ @${proofXAuthor} ≠ @${boundX}`
                               : boundX
-                              ? `X @${boundX}`
+                              ? `X @${boundX}${p.taskInstance?.user?.xVerified ? ' · Bio Verified' : ''}`
                               : proofXAuthor
                               ? `Unlinked X (@${proofXAuthor})`
                               : 'X Quest'}
@@ -732,7 +732,7 @@ export const AdminConsoleView: React.FC = () => {
                         </span>
                         {u.xHandle && (
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-[#38BDF8]/10 text-[#38BDF8] border border-[#38BDF8]/25">
-                            X @{u.xHandle}
+                            X @{u.xHandle}{u.xVerified ? ' ✓' : ''}
                           </span>
                         )}
                       </div>

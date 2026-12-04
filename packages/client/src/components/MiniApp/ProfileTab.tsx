@@ -4,7 +4,7 @@ import { api } from '../../api.js';
 import { LeaderboardEntry } from '../../types.js';
 import { UserAvatar } from '../UserAvatar.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
-import { Shield, Award, Users, Copy, Check, TrendingUp, Trophy, ExternalLink, Link2 } from 'lucide-react';
+import { Shield, Award, Users, Copy, Check, TrendingUp, Trophy, ExternalLink, Link2, ShieldCheck } from 'lucide-react';
 
 function getTrustTierInfo(score: number) {
   if (score >= 80) {
@@ -48,8 +48,10 @@ export const ProfileTab: React.FC = () => {
   const [profileData, setProfileData] = useState<any>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [copied, setCopied] = useState<boolean>(false);
+  const [copiedBioCode, setCopiedBioCode] = useState<boolean>(false);
   const [xInput, setXInput] = useState<string>('');
   const [savingX, setSavingX] = useState<boolean>(false);
+  const [verifyingX, setVerifyingX] = useState<boolean>(false);
   const [xFeedback, setXFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
@@ -288,23 +290,47 @@ export const ProfileTab: React.FC = () => {
                 <span>Linked X Account</span>
               </label>
               {displayUser?.xHandle ? (
-                <a
-                  href={`https://x.com/${displayUser.xHandle}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="nq-reward-pill px-2.5 py-0.5 rounded-lg font-mono text-xs inline-flex items-center gap-1 hover:opacity-90"
-                >
-                  <span>@{displayUser.xHandle}</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                <div className="flex items-center gap-1.5">
+                  <a
+                    href={`https://x.com/${displayUser.xHandle}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="nq-reward-pill px-2.5 py-0.5 rounded-lg font-mono text-xs inline-flex items-center gap-1 hover:opacity-90"
+                  >
+                    <span>@{displayUser.xHandle}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                  {displayUser.xVerified ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#34F5BE]/15 border border-[#34F5BE]/30 text-[#34F5BE] text-[11px] font-mono font-semibold">
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>Verified</span>
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-lg bg-amber-500/12 border border-amber-400/25 text-amber-300 text-[11px] font-mono">
+                      Unverified
+                    </span>
+                  )}
+                </div>
               ) : (
                 <span className="text-[11px] font-mono text-amber-400">Not Linked</span>
               )}
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Bind your public X (@handle) so only your posts can be submitted for X quests. Tip: add your ownership code{' '}
-              <span className="font-mono text-slate-200 select-all">NQ-{displayUser?.referralCode || 'USER'}</span>{' '}
-              to your X bio for faster admin verification.
+              Bind your public X (@handle) so only your posts can be submitted for X quests. Put{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(`NQ-${displayUser?.referralCode || 'USER'}`);
+                  setCopiedBioCode(true);
+                  setTimeout(() => setCopiedBioCode(false), 1800);
+                }}
+                title="Copy bio verification code"
+                className="inline-flex items-center gap-1 font-mono text-slate-100 bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] rounded px-1.5 py-0.5 text-[11px] transition"
+              >
+                <span>NQ-{displayUser?.referralCode || 'USER'}</span>
+                {copiedBioCode ? <Check className="w-2.5 h-2.5 text-[#34F5BE]" /> : <Copy className="w-2.5 h-2.5 text-[#38BDF8]" />}
+              </button>{' '}
+              in your X bio, then tap <strong className="text-slate-200">Verify Bio Code</strong> for instant ownership verification (+3 Trust).
             </p>
             <form
               onSubmit={async (e) => {
@@ -325,7 +351,7 @@ export const ProfileTab: React.FC = () => {
                   setSavingX(false);
                 }
               }}
-              className="flex items-center gap-2"
+              className="flex flex-wrap sm:flex-nowrap items-center gap-2"
             >
               <input
                 id="profile-x-handle"
@@ -333,7 +359,7 @@ export const ProfileTab: React.FC = () => {
                 value={xInput}
                 onChange={(e) => setXInput(e.target.value)}
                 placeholder="@your_x_handle or https://x.com/..."
-                className="flex-1 min-w-0 h-10 nq-inset rounded-xl px-3 text-xs text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
+                className="flex-1 min-w-[160px] h-10 nq-inset rounded-xl px-3 text-xs text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
               />
               <button
                 type="submit"
@@ -342,6 +368,31 @@ export const ProfileTab: React.FC = () => {
               >
                 {savingX ? 'Saving...' : displayUser?.xHandle ? 'Update' : 'Link X'}
               </button>
+              {displayUser?.xHandle && !displayUser?.xVerified && (
+                <button
+                  type="button"
+                  disabled={verifyingX}
+                  onClick={async () => {
+                    try {
+                      setVerifyingX(true);
+                      setXFeedback(null);
+                      const res = await api.verifyXBio();
+                      await refreshUser();
+                      const freshProfile = user ? await api.getUserProfile(user.id) : null;
+                      if (freshProfile) setProfileData(freshProfile);
+                      setXFeedback({ type: 'success', text: res.message });
+                    } catch (err: any) {
+                      setXFeedback({ type: 'error', text: err.message || 'Bio verification failed' });
+                    } finally {
+                      setVerifyingX(false);
+                    }
+                  }}
+                  className="nq-btn-mint h-10 px-3.5 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{verifyingX ? 'Checking...' : 'Verify Bio Code'}</span>
+                </button>
+              )}
             </form>
             {xFeedback && (
               <p className={`text-xs ${xFeedback.type === 'success' ? 'text-[#34F5BE]' : 'text-rose-400'}`}>

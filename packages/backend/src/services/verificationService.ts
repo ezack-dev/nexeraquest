@@ -184,7 +184,10 @@ export class VerificationService {
       throw new Error('Campaign has already reached maximum target slots');
     }
 
-    if (campaign.completedSlots + 1 >= campaign.targetSlots) {
+    const newCompleted = campaign.completedSlots + 1;
+    const remainingSlots = Math.max(0, campaign.targetSlots - newCompleted);
+
+    if (newCompleted >= campaign.targetSlots) {
       await prisma.campaign.updateMany({
         where: { id: campaign.id, completedSlots: { gte: campaign.targetSlots }, status: 'ACTIVE' },
         data: { status: 'COMPLETED' },
@@ -214,6 +217,22 @@ export class VerificationService {
     );
 
     await this.triggerReferralBonusIfEligible(userId);
+
+    // Notify admins cleanly on 100% completion or low-slot threshold
+    const safeCampaignTitle = TelegramBotService.escapeMarkdown(campaign.title);
+    if (remainingSlots === 0) {
+      void TelegramBotService.notifyAdmins(
+        `🏁 *Campaign Completed (100%)*\n*${safeCampaignTitle}* filled all *${campaign.targetSlots}/${campaign.targetSlots}* spots.`
+      );
+    } else {
+      const lowThreshold =
+        campaign.targetSlots >= 10 ? Math.max(2, Math.floor(campaign.targetSlots * 0.2)) : 1;
+      if (remainingSlots === lowThreshold) {
+        void TelegramBotService.notifyAdmins(
+          `⚠️ *Low Remaining Slots*\n*${safeCampaignTitle}* has only *${remainingSlots}/${campaign.targetSlots}* spots left. Use Top Up in Sponsor Dashboard if you want to extend.`
+        );
+      }
+    }
   }
 
   /**

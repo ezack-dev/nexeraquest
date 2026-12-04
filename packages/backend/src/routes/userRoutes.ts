@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { LedgerError, LedgerService } from '../services/ledgerService.js';
 import { recordAuditEvent } from '../services/auditService.js';
+import { TrustService } from '../services/trustService.js';
+import { XVerificationService } from '../services/xVerificationService.js';
 import { isXQuest, normalizeXHandle } from '../utils/xProofUtils.js';
 import { computeIsAdmin, requireAuth } from '../middleware/authMiddleware.js';
 
@@ -149,6 +151,7 @@ userRouter.get('/profile/:id', requireAuth, async (req: Request, res: Response):
         lastName: user.lastName,
         photoUrl: user.photoUrl ?? null,
         xHandle: user.xHandle ?? null,
+        xVerified: Boolean(user.xVerified),
         trustScore: user.trustScore,
         status: user.status,
         referralCode: user.referralCode,
@@ -233,7 +236,7 @@ userRouter.post('/x-handle', requireAuth, async (req: Request, res: Response): P
 
       await tx.user.update({
         where: { id: userId },
-        data: { xHandle: normalized },
+        data: { xHandle: normalized, xVerified: false },
       });
     });
 
@@ -249,6 +252,7 @@ userRouter.post('/x-handle', requireAuth, async (req: Request, res: Response): P
     res.json({
       success: true,
       xHandle: normalized,
+      xVerified: false,
       message: `Linked X handle @${normalized} to your profile.`,
     });
   } catch (error: unknown) {
@@ -257,6 +261,112 @@ userRouter.post('/x-handle', requireAuth, async (req: Request, res: Response): P
       return;
     }
     const message = error instanceof Error ? error.message : 'Failed to link X handle';
+    res.status(500).json({ error: message });
+  }
+});
+
+/**
+ * POST /api/user/x-handle/verify-bio
+ * Verifies ownership of the contributor's linked X account by checking for NQ-<referralCode> in their public X bio
+ */
+userRouter.post('/x-handle/verify-bio', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = req.auth!.userId;
+    const currentUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        telegramId: true,
+        xHandle: true,
+        xVerified: true,
+        referralCode: true,
+        trustScore: true,
+      },
+    });
+
+    if (!currentUser) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    if (!currentUser.xHandle) {
+      res.status(400).json({ error: 'Link your @xHandle first before checking your bio code.' });
+      return;
+    }
+
+    if (currentUser.xVerified) {
+      res.json({
+        success: true,
+        verified: true,
+        xHandle: currentUser.xHandle,
+        xVerified: true,
+        trustScore: currentUser.trustScore,
+        message: `X handle @${currentUser.xHandle} is already verified.`,
+      });
+      return;
+    }
+
+    const expectedCode = `NQ-${currentUser.referralCode}`;
+    const check = await XVerificationService.verifyBioContainsCode(currentUser.xHandle, expectedCode);
+
+    if (!check.checked) {
+      res.status(503).json({
+        error: check.reason || 'Could not reach public X profile service right now.',
+      });
+      return;
+    }
+
+    if (!check.matched) {
+      res.status(400).json({
+        error:
+          check.reason ||
+          `Code "${expectedCode}" was not found in @${currentUser.xHandle}'s X bio yet. Add ${expectedCode} to your bio, wait a few seconds, and tap Verify again.`,
+      });
+      return;
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { xVerified: true },
+      select: { id: true, xHandle: true, xVerified: true, trustScore: true },
+    });
+
+    let nextTrustScore = updated.trustScore;
+    const priorVerificationBonus = await prisma.trustEvent.findFirst({
+      where: { userId, eventType: 'X_BIO_VERIFIED' },
+      select: { id: true },
+    });
+    if (!priorVerificationBonus) {
+      const trustUpdated = await TrustService.adjustTrustScore(
+        userId,
+        'X_BIO_VERIFIED',
+        3,
+        `Verified X handle @${currentUser.xHandle} ownership via bio code`
+      );
+      nextTrustScore = trustUpdated.trustScore;
+    }
+
+    await recordAuditEvent({
+      actorId: currentUser.telegramId,
+      actorRole: 'USER',
+      action: 'USER_X_BIO_VERIFIED',
+      targetType: 'USER',
+      targetId: userId,
+      details: { xHandle: currentUser.xHandle, expectedCode },
+    });
+
+    res.json({
+      success: true,
+      verified: true,
+      xHandle: currentUser.xHandle,
+      xVerified: true,
+      trustScore: nextTrustScore,
+      message: priorVerificationBonus
+        ? `X account @${currentUser.xHandle} verified via bio ownership code!`
+        : `X account @${currentUser.xHandle} verified (+3 Trust Score awarded)!`,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to verify X bio code';
     res.status(500).json({ error: message });
   }
 });

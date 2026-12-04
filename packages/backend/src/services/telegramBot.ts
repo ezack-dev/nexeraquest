@@ -327,6 +327,24 @@ export class TelegramBotService {
     }
   }
 
+  static async notifyAdmins(
+    message: string,
+    options?: { buttonLabel?: string; buttonUrl?: string }
+  ) {
+    if (!this.bot || !this.isLive()) return;
+    const rawIds = process.env.ADMIN_TELEGRAM_IDS || '';
+    const adminIds = Array.from(
+      new Set(
+        rawIds
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s) => /^\d+$/.test(s))
+      )
+    );
+    if (adminIds.length === 0) return;
+    await Promise.all(adminIds.map((id) => this.sendNotification(id, message, options)));
+  }
+
   /**
    * Extracts a public @channel handle or numeric chat_id suitable for Telegram Bot getChatMember
    */

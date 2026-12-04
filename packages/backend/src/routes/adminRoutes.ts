@@ -599,6 +599,7 @@ adminRouter.get('/users', async (req: Request, res: Response): Promise<void> => 
         lastName: true,
         photoUrl: true,
         xHandle: true,
+        xVerified: true,
         status: true,
         trustScore: true,
         referralCode: true,
@@ -637,6 +638,7 @@ adminRouter.get('/users', async (req: Request, res: Response): Promise<void> => 
         lastName: u.lastName,
         photoUrl: u.photoUrl ?? null,
         xHandle: u.xHandle ?? null,
+        xVerified: Boolean(u.xVerified),
         status: u.status,
         trustScore: u.trustScore,
         referralCode: u.referralCode,
@@ -750,8 +752,8 @@ adminRouter.post('/users/:id/x-handle', async (req: Request, res: Response): Pro
 
     const updated = await prisma.user.update({
       where: { id },
-      data: { xHandle: nextHandle },
-      select: { id: true, xHandle: true },
+      data: { xHandle: nextHandle, xVerified: false },
+      select: { id: true, xHandle: true, xVerified: true },
     });
 
     await recordAuditEvent({

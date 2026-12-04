@@ -105,6 +105,12 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  updateCampaign: (id: string, data: any) =>
+    request<any>(`/campaigns/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    }),
+
   fundCampaign: (id: string, depositRef?: string) =>
     request<any>(`/campaigns/${id}/fund`, {
       method: 'POST',
@@ -160,10 +166,16 @@ export const api = {
   getUserProfile: (userId: string) => request<any>(`/user/profile/${userId}`),
 
   bindXHandle: (xHandle: string) =>
-    request<{ success: boolean; xHandle: string; message: string }>('/user/x-handle', {
+    request<{ success: boolean; xHandle: string; xVerified?: boolean; message: string }>('/user/x-handle', {
       method: 'POST',
       body: JSON.stringify({ xHandle }),
     }),
+
+  verifyXBio: () =>
+    request<{ success: boolean; verified: boolean; xHandle: string; xVerified: boolean; trustScore?: number; message: string }>(
+      '/user/x-handle/verify-bio',
+      { method: 'POST' }
+    ),
 
   getLeaderboard: () => request<any[]>('/user/leaderboard'),
 

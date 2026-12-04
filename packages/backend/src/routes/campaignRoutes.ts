@@ -72,6 +72,79 @@ const createCampaignSchema = z
     { message: 'Missing required campaign parameters: provide sponsorName or projectId' }
   );
 
+const updateCampaignSchema = z.object({
+  projectId: z.string().trim().min(1).optional(),
+  sponsorName: z.string().trim().min(1, 'Sponsor / project name cannot be empty').max(100).optional(),
+  sponsorTelegram: z.string().trim().max(256).nullable().optional(),
+  sponsorWebsite: z.string().trim().max(512).nullable().optional(),
+  title: z.string().trim().min(1, 'Campaign title cannot be empty').max(160).optional(),
+  description: z.string().trim().max(2000).optional(),
+  category: multiEnumField,
+  categories: z.array(z.string().trim().min(1).max(64)).min(1).max(10).optional(),
+  taskType: z.string().trim().max(64).optional(),
+  instructions: z.string().trim().max(2000).optional(),
+  externalUrl: z.string().trim().max(512).nullable().optional(),
+  bannerUrl: normalizedBannerUrlSchema,
+  proofType: multiEnumField,
+  proofTypes: z.array(z.string().trim().min(1).max(64)).min(1).max(10).optional(),
+});
+
+async function resolveOrCreateSponsorTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    projectId?: string;
+    sponsorName?: string;
+    sponsorTelegram?: string | null;
+    sponsorWebsite?: string | null;
+  }
+) {
+  if (params.projectId) {
+    const project = await tx.project.findUnique({ where: { id: params.projectId } });
+    if (!project) {
+      return { notFound: true as const };
+    }
+    return {
+      notFound: false as const,
+      projectId: project.id,
+      sponsorName: project.name,
+      autoCreated: false,
+    };
+  }
+
+  const normalizedName = (params.sponsorName || '').trim();
+  const existingProjects = await tx.project.findMany({
+    select: { id: true, name: true },
+  });
+  const matched = existingProjects.find(
+    (p) => p.name.trim().toLowerCase() === normalizedName.toLowerCase()
+  );
+
+  if (matched) {
+    return {
+      notFound: false as const,
+      projectId: matched.id,
+      sponsorName: matched.name,
+      autoCreated: false,
+    };
+  }
+
+  const createdProject = await tx.project.create({
+    data: {
+      name: normalizedName,
+      telegramChannel: params.sponsorTelegram?.trim() || null,
+      website: params.sponsorWebsite?.trim() || null,
+      status: 'APPROVED',
+    },
+  });
+
+  return {
+    notFound: false as const,
+    projectId: createdProject.id,
+    sponsorName: createdProject.name,
+    autoCreated: true,
+  };
+}
+
 const topUpCampaignSchema = z.object({
   additionalSlots: z.coerce
     .number()
@@ -328,47 +401,19 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
     const totalCost = Number((rewardPool + platformFee).toFixed(2));
 
     const txResult = await prisma.$transaction(async (tx) => {
-      let resolvedProjectId = '';
-      let resolvedSponsorName = '';
-      let sponsorAutoCreated = false;
-
-      if (projectId) {
-        const project = await tx.project.findUnique({ where: { id: projectId } });
-        if (!project) {
-          return { notFound: true as const };
-        }
-        resolvedProjectId = project.id;
-        resolvedSponsorName = project.name;
-      } else {
-        const normalizedName = sponsorName!.trim();
-        const existingProjects = await tx.project.findMany({
-          select: { id: true, name: true },
-        });
-        const matched = existingProjects.find(
-          (p) => p.name.trim().toLowerCase() === normalizedName.toLowerCase()
-        );
-
-        if (matched) {
-          resolvedProjectId = matched.id;
-          resolvedSponsorName = matched.name;
-        } else {
-          const createdProject = await tx.project.create({
-            data: {
-              name: normalizedName,
-              telegramChannel: sponsorTelegram?.trim() || null,
-              website: sponsorWebsite?.trim() || null,
-              status: 'APPROVED',
-            },
-          });
-          resolvedProjectId = createdProject.id;
-          resolvedSponsorName = createdProject.name;
-          sponsorAutoCreated = true;
-        }
+      const resolved = await resolveOrCreateSponsorTx(tx, {
+        projectId,
+        sponsorName,
+        sponsorTelegram,
+        sponsorWebsite,
+      });
+      if (resolved.notFound) {
+        return { notFound: true as const };
       }
 
       const campaign = await tx.campaign.create({
         data: {
-          projectId: resolvedProjectId,
+          projectId: resolved.projectId,
           title,
           description: description || '',
           category: serializedCategory,
@@ -400,8 +445,8 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
       return {
         notFound: false as const,
         campaign,
-        sponsorAutoCreated,
-        resolvedSponsorName,
+        sponsorAutoCreated: resolved.autoCreated,
+        resolvedSponsorName: resolved.sponsorName,
       };
     });
 
@@ -427,6 +472,157 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
     res.status(201).json(txResult.campaign);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create campaign';
+    res.status(500).json({ error: message });
+  }
+});
+
+/**
+ * PATCH /api/campaigns/:id
+ * Admin-only: Updates campaign copy, banner, sponsor, categories, or verification methods
+ * without altering pre-funded escrow amounts/slots.
+ */
+campaignRouter.patch('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const parsedBody = updateCampaignSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Invalid campaign update fields' });
+      return;
+    }
+
+    const {
+      projectId,
+      sponsorName,
+      sponsorTelegram,
+      sponsorWebsite,
+      title,
+      description,
+      category,
+      categories,
+      taskType,
+      instructions,
+      externalUrl,
+      bannerUrl,
+      proofType,
+      proofTypes,
+    } = parsedBody.data;
+
+    let serializedCategory: string | undefined;
+    if (categories !== undefined || category !== undefined) {
+      const parsedCats = parseAndValidateMultiEnum(
+        categories ?? category,
+        ALLOWED_CAMPAIGN_CATEGORIES,
+        ['COMMUNITY']
+      );
+      if (!parsedCats.ok) {
+        res.status(400).json({ error: `Unsupported category "${parsedCats.invalidToken}".` });
+        return;
+      }
+      serializedCategory = parsedCats.values.join(',');
+    }
+
+    let serializedProofType: string | undefined;
+    if (proofTypes !== undefined || proofType !== undefined) {
+      const parsedProofs = parseAndValidateMultiEnum(
+        proofTypes ?? proofType,
+        ALLOWED_PROOF_TYPES,
+        ['AUTOMATIC_MEMBERSHIP']
+      );
+      if (!parsedProofs.ok) {
+        res.status(400).json({ error: `Unsupported verification method "${parsedProofs.invalidToken}".` });
+        return;
+      }
+      serializedProofType = parsedProofs.values.join(',');
+    }
+
+    const txResult = await prisma.$transaction(async (tx) => {
+      const existing = await tx.campaign.findUnique({
+        where: { id },
+        include: { project: { select: { name: true } } },
+      });
+      if (!existing) {
+        return { errorStatus: 404 as const, error: 'Campaign not found' };
+      }
+
+      if (existing.status === 'CLOSED' || existing.status === 'REJECTED') {
+        return {
+          errorStatus: 400 as const,
+          error: `Cannot edit a ${existing.status} campaign.`,
+        };
+      }
+
+      let nextProjectId = existing.projectId;
+      let resolvedSponsorName = existing.project?.name || '';
+      if (projectId || sponsorName) {
+        const resolved = await resolveOrCreateSponsorTx(tx, {
+          projectId,
+          sponsorName,
+          sponsorTelegram,
+          sponsorWebsite,
+        });
+        if (resolved.notFound) {
+          return { errorStatus: 404 as const, error: 'Sponsor project not found' };
+        }
+        nextProjectId = resolved.projectId;
+        resolvedSponsorName = resolved.sponsorName;
+      }
+
+      const updateData: Prisma.CampaignUncheckedUpdateInput = {
+        projectId: nextProjectId,
+        ...(title !== undefined ? { title } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(serializedCategory !== undefined ? { category: serializedCategory } : {}),
+        ...(taskType !== undefined ? { taskType } : {}),
+        ...(instructions !== undefined ? { instructions } : {}),
+        ...(externalUrl !== undefined ? { externalUrl } : {}),
+        ...(bannerUrl !== undefined ? { bannerUrl } : {}),
+        ...(serializedProofType !== undefined ? { proofType: serializedProofType } : {}),
+      };
+
+      const updated = await tx.campaign.update({
+        where: { id },
+        data: updateData,
+        include: {
+          project: {
+            select: {
+              id: true,
+              name: true,
+              website: true,
+              telegramChannel: true,
+              twitterHandle: true,
+            },
+          },
+        },
+      });
+
+      return { errorStatus: null, campaign: updated, resolvedSponsorName };
+    });
+
+    if (txResult.errorStatus !== null) {
+      res.status(txResult.errorStatus).json({ error: txResult.error });
+      return;
+    }
+
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_UPDATED',
+      targetType: 'CAMPAIGN',
+      targetId: id,
+      details: {
+        title: txResult.campaign.title,
+        sponsorName: txResult.resolvedSponsorName,
+        hasBanner: Boolean(txResult.campaign.bannerUrl),
+      },
+    });
+
+    res.json({
+      success: true,
+      message: `Campaign "${txResult.campaign.title}" updated.`,
+      campaign: txResult.campaign,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to update campaign';
     res.status(500).json({ error: message });
   }
 });

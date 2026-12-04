@@ -6,6 +6,7 @@ export interface User {
   lastName?: string | null;
   photoUrl?: string | null;
   xHandle?: string | null;
+  xVerified?: boolean;
   trustScore: number;
   status: 'ACTIVE' | 'FROZEN' | 'SUSPENDED';
   referralCode: string;
@@ -135,6 +136,7 @@ export interface LeaderboardEntry {
   lastName?: string | null;
   photoUrl?: string | null;
   xHandle?: string | null;
+  xVerified?: boolean;
   trustScore: number;
   completedQuests: number;
 }
@@ -147,6 +149,7 @@ export interface AdminUserRecord {
   lastName?: string | null;
   photoUrl?: string | null;
   xHandle?: string | null;
+  xVerified?: boolean;
   status: 'ACTIVE' | 'FROZEN' | 'SUSPENDED';
   trustScore: number;
   referralCode: string;

@@ -16,6 +16,7 @@ const AppShell: React.FC = () => {
     }
     return 'miniapp';
   });
+  const [miniAppTab, setMiniAppTab] = useState<'discover' | 'tasks' | 'wallet' | 'profile'>('discover');
   const [standaloneMonitor, setStandaloneMonitor] = useState<boolean>(() => {
     return typeof window !== 'undefined' && window.location.pathname === '/monitor';
   });
@@ -51,9 +52,29 @@ const AppShell: React.FC = () => {
     }
   };
 
+  const handleOpenWallet = () => {
+    setStandaloneMonitor(false);
+    setAdminRouteActive(false);
+    setSurface('miniapp');
+    setMiniAppTab('wallet');
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.history.pushState({}, '', '/');
+    }
+  };
+
+  const handleOpenDiscover = () => {
+    handleSetSurface('miniapp');
+    setMiniAppTab('discover');
+  };
+
   return (
     <div className="min-h-screen nq-canvas text-slate-100 flex flex-col font-sans">
-      <Navbar currentSurface={standaloneMonitor ? 'admin' : surface} setSurface={handleSetSurface} />
+      <Navbar
+        currentSurface={standaloneMonitor ? 'admin' : surface}
+        setSurface={handleSetSurface}
+        onOpenWallet={handleOpenWallet}
+        onOpenBrand={handleOpenDiscover}
+      />
       <main className="flex-1">
         {standaloneMonitor ? (
           <MonitorView onBackToApp={() => handleSetSurface('miniapp')} />
@@ -108,7 +129,9 @@ const AppShell: React.FC = () => {
           </div>
         ) : (
           <>
-            {surface === 'miniapp' && <MiniAppView />}
+            {surface === 'miniapp' && (
+              <MiniAppView activeTab={miniAppTab} onTabChange={setMiniAppTab} />
+            )}
             {surface === 'portal' && user?.isAdmin && <ProjectPortalView />}
             {surface === 'admin' && user?.isAdmin && <AdminConsoleView />}
           </>

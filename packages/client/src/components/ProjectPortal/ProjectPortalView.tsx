@@ -19,6 +19,7 @@ import {
   Play,
   Sparkles,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 
 export const ProjectPortalView: React.FC = () => {
@@ -28,6 +29,7 @@ export const ProjectPortalView: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PAUSED' | 'CLOSED'>('ALL');
   const [sponsorFilter, setSponsorFilter] = useState<string>('ALL');
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+  const [editTarget, setEditTarget] = useState<Campaign | null>(null);
   const [exportCampaign, setExportCampaign] = useState<Campaign | null>(null);
   const [confirmCloseTarget, setConfirmCloseTarget] = useState<Campaign | null>(null);
   const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<Campaign | null>(null);
@@ -421,6 +423,16 @@ export const ProjectPortalView: React.FC = () => {
                         <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
                         <span>Export</span>
                       </button>
+                      {!['CLOSED', 'REJECTED'].includes(camp.status) && (
+                        <button
+                          type="button"
+                          onClick={() => setEditTarget(camp)}
+                          className="nq-btn-secondary flex-1 min-w-[calc(50%-0.25rem)] py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-[#38BDF8]" />
+                          <span>Edit</span>
+                        </button>
+                      )}
                       {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
                         <button
                           type="button"
@@ -561,6 +573,17 @@ export const ProjectPortalView: React.FC = () => {
                               <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
                               <span>Export</span>
                             </button>
+
+                            {!['CLOSED', 'REJECTED'].includes(camp.status) && (
+                              <button
+                                type="button"
+                                onClick={() => setEditTarget(camp)}
+                                className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-[#38BDF8]" />
+                                <span>Edit</span>
+                              </button>
+                            )}
 
                             {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
                               <button
@@ -723,10 +746,14 @@ export const ProjectPortalView: React.FC = () => {
         </div>
       )}
 
-      {showCreateModal && (
+      {(showCreateModal || editTarget) && (
         <CreateCampaignModal
           defaultSponsorName={selectedSponsorName}
-          onClose={() => setShowCreateModal(false)}
+          campaign={editTarget || undefined}
+          onClose={() => {
+            setShowCreateModal(false);
+            setEditTarget(null);
+          }}
           onCreated={() => fetchCampaigns()}
         />
       )}

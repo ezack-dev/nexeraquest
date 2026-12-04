@@ -15,6 +15,7 @@ model User {
   lastName        String?
   photoUrl        String?
   xHandle         String?
+  xVerified       Boolean         @default(false)
   status          String          @default("ACTIVE") // ACTIVE, FROZEN, SUSPENDED
   trustScore      Int             @default(50)
   referralCode    String          @unique

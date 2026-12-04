@@ -18,6 +18,8 @@ import {
 interface NavbarProps {
   currentSurface: 'miniapp' | 'portal' | 'admin';
   setSurface: (surface: 'miniapp' | 'portal' | 'admin') => void;
+  onOpenWallet?: () => void;
+  onOpenBrand?: () => void;
 }
 
 const NexeraLogo: React.FC = () => (
@@ -44,7 +46,12 @@ const NexeraLogo: React.FC = () => (
   </svg>
 );
 
-export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) => {
+export const Navbar: React.FC<NavbarProps> = ({
+  currentSurface,
+  setSurface,
+  onOpenWallet,
+  onOpenBrand,
+}) => {
   const {
     user,
     balance,
@@ -88,7 +95,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
             {/* Brand */}
             <button
               type="button"
-              onClick={() => setSurface('miniapp')}
+              onClick={() => (onOpenBrand ? onOpenBrand() : setSurface('miniapp'))}
               className="flex items-center gap-2 text-left focus:outline-none shrink-0 group min-w-0"
             >
               <div className="w-8 h-8 rounded-xl nq-card flex items-center justify-center group-hover:border-[#38BDF8]/40 transition shrink-0">
@@ -133,11 +140,17 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
               {user && (
                 <div className="flex items-center gap-1.5 text-xs">
-                  <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 nq-reward-pill rounded-xl font-mono font-semibold tabular-nums h-9">
+                  <button
+                    type="button"
+                    onClick={() => onOpenWallet?.()}
+                    title="Open Treasury Wallet"
+                    aria-label="Open Treasury Wallet"
+                    className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 nq-reward-pill rounded-xl font-mono font-semibold tabular-nums h-9 hover:brightness-110 transition cursor-pointer"
+                  >
                     <Wallet className="w-3.5 h-3.5 text-[#20E3B2] shrink-0" />
                     <span className="text-[12px]">${balance?.available?.toFixed(2) ?? '0.00'}</span>
                     <span className="hidden sm:inline text-[#34F5BE]/75 text-[10px]">USDT</span>
-                  </div>
+                  </button>
 
                   <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 nq-card rounded-xl text-slate-200 text-xs tabular-nums h-9">
                     <Shield className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />

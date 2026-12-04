@@ -14,7 +14,8 @@
     "build": "npm run build --workspace=packages/backend && npm run build --workspace=packages/client",
     "build:render": "npm run build --workspace=packages/client && npm run build:render --workspace=packages/backend",
     "start:render": "npm run start:render --workspace=packages/backend",
-    "seed": "npm run seed --workspace=packages/backend"
+    "seed": "npm run seed --workspace=packages/backend",
+    "test:browser": "tsx packages/backend/src/verify_browser_qa.ts"
   },
   "keywords": [
     "telegram-mini-app",
@@ -25,5 +26,8 @@
     "crypto-rewards"
   ],
   "author": "NexeraQuest Core Team",
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
+  }
 }

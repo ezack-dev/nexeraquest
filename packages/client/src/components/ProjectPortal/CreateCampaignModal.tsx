@@ -1,13 +1,21 @@
 import React, { useRef, useState } from 'react';
 import { api } from '../../api.js';
+import { Campaign } from '../../types.js';
 import { compressScreenshotFile } from '../../utils/imageCompression.js';
+import { BANNER_PRESETS, generateBannerPresetDataUrl } from '../../utils/bannerPresets.js';
 import { isXHostname } from '../../utils/xValidation.js';
-import { CAMPAIGN_CATEGORY_OPTIONS, PROOF_TYPE_OPTIONS } from '../../utils/campaignMeta.js';
+import {
+  CAMPAIGN_CATEGORY_OPTIONS,
+  PROOF_TYPE_OPTIONS,
+  parseCategories,
+  parseProofTypes,
+} from '../../utils/campaignMeta.js';
 import { CampaignBanner } from '../common/CampaignBanner.js';
-import { X, AlertCircle, ImagePlus, Link2, Sparkles, ChevronDown, ChevronUp, Check } from 'lucide-react';
+import { X, AlertCircle, ImagePlus, Link2, Sparkles, ChevronDown, ChevronUp, Check, Lock } from 'lucide-react';
 
 interface CreateCampaignModalProps {
   defaultSponsorName?: string;
+  campaign?: Campaign;
   onClose: () => void;
   onCreated: () => void;
 }
@@ -29,28 +37,41 @@ function toggleSelection(current: string[], itemId: string): string[] {
 
 export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
   defaultSponsorName = '',
+  campaign,
   onClose,
   onCreated,
 }) => {
+  const isEditing = Boolean(campaign);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [sponsorName, setSponsorName] = useState(defaultSponsorName);
-  const [sponsorTelegram, setSponsorTelegram] = useState('');
-  const [sponsorWebsite, setSponsorWebsite] = useState('');
+  const [sponsorName, setSponsorName] = useState(campaign?.project?.name || defaultSponsorName);
+  const [sponsorTelegram, setSponsorTelegram] = useState(campaign?.project?.telegramChannel || '');
+  const [sponsorWebsite, setSponsorWebsite] = useState(campaign?.project?.website || '');
   const [showSponsorExtras, setShowSponsorExtras] = useState(false);
 
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [categories, setCategories] = useState<string[]>(['COMMUNITY']);
-  const [proofTypes, setProofTypes] = useState<string[]>(['AUTOMATIC_MEMBERSHIP']);
-  const [instructions, setInstructions] = useState('');
-  const [externalUrl, setExternalUrl] = useState('');
-  const [bannerUrl, setBannerUrl] = useState('');
-  const [showBannerUrlInput, setShowBannerUrlInput] = useState(false);
+  const [title, setTitle] = useState(campaign?.title || '');
+  const [description, setDescription] = useState(campaign?.description || '');
+  const [categories, setCategories] = useState<string[]>(
+    campaign ? parseCategories(campaign.category) : ['COMMUNITY']
+  );
+  const [proofTypes, setProofTypes] = useState<string[]>(
+    campaign ? parseProofTypes(campaign.proofType) : ['AUTOMATIC_MEMBERSHIP']
+  );
+  const [instructions, setInstructions] = useState(campaign?.instructions || '');
+  const [externalUrl, setExternalUrl] = useState(campaign?.externalUrl || '');
+  const [bannerUrl, setBannerUrl] = useState(campaign?.bannerUrl || '');
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+  const [showBannerUrlInput, setShowBannerUrlInput] = useState(
+    Boolean(campaign?.bannerUrl && !campaign.bannerUrl.startsWith('data:'))
+  );
   const [compressingBanner, setCompressingBanner] = useState(false);
 
-  const [rewardPerAction, setRewardPerAction] = useState('0.50');
-  const [targetSlots, setTargetSlots] = useState('100');
+  const [rewardPerAction, setRewardPerAction] = useState(
+    campaign ? campaign.rewardPerAction.toFixed(2) : '0.50'
+  );
+  const [targetSlots, setTargetSlots] = useState(
+    campaign ? String(campaign.targetSlots) : '100'
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -69,12 +90,25 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
     try {
       const dataUrl = await compressScreenshotFile(file);
       setBannerUrl(dataUrl);
+      setSelectedPresetId(null);
       setShowBannerUrlInput(false);
     } catch (err: any) {
       setError(err?.message || 'Could not process banner image.');
     } finally {
       setCompressingBanner(false);
       if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleSelectBannerPreset = (presetId: string) => {
+    try {
+      setError('');
+      const dataUrl = generateBannerPresetDataUrl(presetId);
+      setBannerUrl(dataUrl);
+      setSelectedPresetId(presetId);
+      setShowBannerUrlInput(false);
+    } catch (err: any) {
+      setError(err?.message || 'Could not generate preset banner.');
     }
   };
 
@@ -89,7 +123,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
     setLoading(true);
     setError('');
     try {
-      const created = await api.createCampaign({
+      const basePayload = {
         sponsorName: trimmedSponsor,
         sponsorTelegram: sponsorTelegram.trim() || undefined,
         sponsorWebsite: sponsorWebsite.trim() || undefined,
@@ -100,16 +134,24 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
         instructions: instructions.trim(),
         externalUrl: externalUrl.trim() || null,
         bannerUrl: bannerUrl.trim() || null,
-        rewardPerAction: reward,
-        targetSlots: slots,
         proofType: proofTypes.join(','),
-      });
+      };
 
-      await api.fundCampaign(created.id);
+      if (campaign) {
+        await api.updateCampaign(campaign.id, basePayload);
+      } else {
+        const created = await api.createCampaign({
+          ...basePayload,
+          rewardPerAction: reward,
+          targetSlots: slots,
+        });
+        await api.fundCampaign(created.id);
+      }
+
       onCreated();
       onClose();
     } catch (err: any) {
-      setError(err.message || 'Failed to launch campaign');
+      setError(err.message || (campaign ? 'Failed to update campaign' : 'Failed to launch campaign'));
     } finally {
       setLoading(false);
     }
@@ -125,9 +167,13 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
       <div className="relative w-full sm:max-w-lg nq-card rounded-t-2xl rounded-b-none sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-bold text-white">Launch Manual Campaign</h2>
+            <h2 className="font-display text-base font-bold text-white">
+              {isEditing ? 'Edit Campaign' : 'Launch Manual Campaign'}
+            </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Enter sponsor details, upload a quest banner, and lock escrow.
+              {isEditing
+                ? 'Update sponsor info, banner artwork, categories, or verification methods.'
+                : 'Enter sponsor details, choose or upload a banner, and lock escrow.'}
             </p>
           </div>
           <button
@@ -161,7 +207,10 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
               {bannerUrl && (
                 <button
                   type="button"
-                  onClick={() => setBannerUrl('')}
+                  onClick={() => {
+                    setBannerUrl('');
+                    setSelectedPresetId(null);
+                  }}
                   className="text-[11px] text-rose-300 hover:text-rose-200 font-medium transition-colors"
                 >
                   Reset to Default Theme
@@ -224,11 +273,45 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                   type="url"
                   placeholder="https://cdn.example.com/quest-banner.png"
                   value={bannerUrl.startsWith('data:') ? '' : bannerUrl}
-                  onChange={(e) => setBannerUrl(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedPresetId(null);
+                    setBannerUrl(e.target.value);
+                  }}
                   className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-xs font-mono text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
                 />
               </div>
             )}
+
+            {/* Built-in One-Click Web3 Banner Presets */}
+            <div className="space-y-1.5 pt-0.5">
+              <span className="block text-[11px] text-slate-400 font-medium">
+                Or Pick Built-In Web3 Banner Preset
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {BANNER_PRESETS.map((preset) => {
+                  const active = selectedPresetId === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectBannerPreset(preset.id)}
+                      className={`group relative overflow-hidden rounded-xl border px-2.5 py-2 text-left transition ${
+                        active
+                          ? 'border-[#38BDF8] ring-1 ring-[#38BDF8]/40'
+                          : 'border-white/[0.08] hover:border-white/[0.2]'
+                      } bg-gradient-to-br ${preset.swatchClass}`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[11px] font-semibold text-white truncate">
+                          {preset.label}
+                        </span>
+                        {active && <Check className="w-3 h-3 text-[#38BDF8] shrink-0" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Manual Sponsor Name Input (no dropdown) */}
@@ -420,9 +503,10 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                 step="0.05"
                 min="0.05"
                 required
+                disabled={isEditing}
                 value={rewardPerAction}
                 onChange={(e) => setRewardPerAction(e.target.value)}
-                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] font-mono text-white focus:outline-none focus:border-[#38BDF8] tabular-nums transition-colors"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] font-mono text-white focus:outline-none focus:border-[#38BDF8] tabular-nums transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
               />
             </div>
 
@@ -435,36 +519,52 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
                 type="number"
                 min="1"
                 required
+                disabled={isEditing}
                 value={targetSlots}
                 onChange={(e) => setTargetSlots(e.target.value)}
-                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] font-mono text-white focus:outline-none focus:border-[#38BDF8] tabular-nums transition-colors"
+                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] font-mono text-white focus:outline-none focus:border-[#38BDF8] tabular-nums transition-colors disabled:opacity-55 disabled:cursor-not-allowed"
               />
             </div>
           </div>
 
-          <div className="nq-inset p-4 space-y-2">
-            <div className="flex justify-between text-xs text-slate-400">
-              <span>Escrow Reward Pool ({slots} × ${reward.toFixed(2)})</span>
-              <span className="font-mono text-slate-200 tabular-nums">${rewardPool.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between text-xs text-slate-400">
-              <span>Platform Verification Fee (20%)</span>
-              <span className="font-mono text-slate-200 tabular-nums">${platformFee.toFixed(2)}</span>
-            </div>
-            <div className="border-t border-white/[0.08] pt-2.5 flex justify-between items-center font-medium">
-              <span className="text-[13px] text-white font-display">Total Upfront Escrow</span>
-              <span className="font-mono text-[#34F5BE] font-semibold text-base tabular-nums">
-                ${totalCost.toFixed(2)} USDT
+          {isEditing ? (
+            <div className="nq-inset p-3.5 flex items-center gap-2.5 text-xs text-slate-400">
+              <Lock className="w-4 h-4 text-[#38BDF8] shrink-0" />
+              <span>
+                Escrow budget (<span className="font-mono text-slate-200">${rewardPool.toFixed(2)} USDT</span>) is locked on-ledger. Use <strong className="text-slate-200">Top Up</strong> on Sponsor Dashboard to add more spots.
               </span>
             </div>
-          </div>
+          ) : (
+            <div className="nq-inset p-4 space-y-2">
+              <div className="flex justify-between text-xs text-slate-400">
+                <span>Escrow Reward Pool ({slots} × ${reward.toFixed(2)})</span>
+                <span className="font-mono text-slate-200 tabular-nums">${rewardPool.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-xs text-slate-400">
+                <span>Platform Verification Fee (20%)</span>
+                <span className="font-mono text-slate-200 tabular-nums">${platformFee.toFixed(2)}</span>
+              </div>
+              <div className="border-t border-white/[0.08] pt-2.5 flex justify-between items-center font-medium">
+                <span className="text-[13px] text-white font-display">Total Upfront Escrow</span>
+                <span className="font-mono text-[#34F5BE] font-semibold text-base tabular-nums">
+                  ${totalCost.toFixed(2)} USDT
+                </span>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"
             disabled={loading || compressingBanner}
             className="nq-btn-primary w-full py-3 font-semibold rounded-xl text-[13px] transition disabled:opacity-50 min-h-[44px]"
           >
-            {loading ? 'Locking Escrow & Launching...' : `Fund Escrow & Launch ($${totalCost.toFixed(2)})`}
+            {loading
+              ? isEditing
+                ? 'Saving Changes...'
+                : 'Locking Escrow & Launching...'
+              : isEditing
+              ? 'Save Campaign Changes'
+              : `Fund Escrow & Launch ($${totalCost.toFixed(2)})`}
           </button>
         </form>
       </div>

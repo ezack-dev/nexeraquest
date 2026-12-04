@@ -55,7 +55,7 @@ function resolveClientDistPath(): string | null {
   return null;
 }
 
-export function createApp() {
+export function createApp(options?: { serveClient?: boolean }) {
   const app = express();
   app.set('trust proxy', 1);
 
@@ -80,7 +80,7 @@ export function createApp() {
 
   const globalApiLimiter = createRateLimiter({
     windowMs: 60_000,
-    maxRequests: 240,
+    maxRequests: 600,
     keyPrefix: 'api_global',
     message: 'Too many requests. Please slow down and try again shortly.',
   });
@@ -187,7 +187,8 @@ export function createApp() {
 
   // Serve built React frontend in single-service production deployments (e.g. Render)
   const clientDist = resolveClientDistPath();
-  if (clientDist && process.env.NODE_ENV !== 'test') {
+  const shouldServeClient = options?.serveClient ?? process.env.NODE_ENV !== 'test';
+  if (clientDist && shouldServeClient) {
     app.use(express.static(clientDist));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api') || req.path === '/health' || req.path === '/healthz') {

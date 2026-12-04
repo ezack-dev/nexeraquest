@@ -5,8 +5,23 @@ import { WalletTab } from './WalletTab.js';
 import { ProfileTab } from './ProfileTab.js';
 import { Compass, CheckCircle2, Wallet, User } from 'lucide-react';
 
-export const MiniAppView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'discover' | 'tasks' | 'wallet' | 'profile'>('discover');
+type MiniAppTabId = 'discover' | 'tasks' | 'wallet' | 'profile';
+
+interface MiniAppViewProps {
+  activeTab?: MiniAppTabId;
+  onTabChange?: (tab: MiniAppTabId) => void;
+}
+
+export const MiniAppView: React.FC<MiniAppViewProps> = ({
+  activeTab: controlledTab,
+  onTabChange,
+}) => {
+  const [internalTab, setInternalTab] = useState<MiniAppTabId>('discover');
+  const activeTab = controlledTab ?? internalTab;
+  const setActiveTab = (next: MiniAppTabId) => {
+    setInternalTab(next);
+    onTabChange?.(next);
+  };
 
   const navItems = [
     { id: 'discover' as const, label: 'Discover', icon: Compass },

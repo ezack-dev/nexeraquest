@@ -7,7 +7,7 @@ export class TrustService {
    */
   static async adjustTrustScore(
     userId: string,
-    eventType: 'QUEST_APPROVED' | 'PROOF_REJECTED' | 'FRAUD_FLAG' | 'REFERRAL_BONUS',
+    eventType: 'QUEST_APPROVED' | 'PROOF_REJECTED' | 'FRAUD_FLAG' | 'REFERRAL_BONUS' | 'X_BIO_VERIFIED',
     delta: number,
     reason: string
   ) {

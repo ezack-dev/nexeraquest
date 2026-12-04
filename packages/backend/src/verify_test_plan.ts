@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { prisma } from './prisma.js';
 import { LedgerService } from './services/ledgerService.js';
 import { TelegramBotService } from './services/telegramBot.js';
+import { XVerificationService } from './services/xVerificationService.js';
 import { ensureInitialSeed } from './seedCore.js';
 
 process.env.NODE_ENV = 'test';
@@ -70,6 +71,8 @@ async function runTestPlan() {
   console.log(`\n🧪 Starting Full Master Test Plan Verification on ${baseUrl}\n`);
 
   const origVerifyMembership = TelegramBotService.verifyChannelMembership;
+  const origNotifyAdmins = TelegramBotService.notifyAdmins;
+  const origVerifyBio = XVerificationService.verifyBioContainsCode;
   const prevPasscode = process.env.ADMIN_PASSCODE;
   const prevDemoSeed = process.env.ENABLE_DEMO_SEED;
   const prevToken = process.env.TELEGRAM_BOT_TOKEN;
@@ -1808,6 +1811,203 @@ async function runTestPlan() {
     assert.equal(delMultiRes.data.refundAmount, 5.0);
     console.log('✅ MULTI-01: Multi-select categories & verification methods creation, filtering & submission verified.');
 
+    // EDIT-XBIO-ALERTS-01: Campaign PATCH edit, automated X bio NQ-code check & Admin low-slot/completion alerts
+    const editTargetCamp = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'Initial Sponsor Name',
+        title: 'Original Editable Quest',
+        description: 'Before edit description',
+        category: 'COMMUNITY',
+        proofType: 'TEXT_RESPONSE',
+        instructions: 'Initial instructions',
+        rewardPerAction: 1.0,
+        targetSlots: 2,
+      },
+      adminToken
+    );
+    assert.equal(editTargetCamp.status, 201);
+    const fundEditTarget = await apiCall(
+      baseUrl,
+      `/api/campaigns/${editTargetCamp.data.id}/fund`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(fundEditTarget.status, 200);
+
+    // Non-admin PATCH blocked with 403
+    const nonAdminPatch = await apiCall(
+      baseUrl,
+      `/api/campaigns/${editTargetCamp.data.id}`,
+      'PATCH',
+      { title: 'Hacker Edit' },
+      userCToken
+    );
+    assert.equal(nonAdminPatch.status, 403);
+
+    // Admin PATCH updates copy, sponsor, banner, multi-categories & multi-methods while ignoring escrow mutations
+    const patchRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${editTargetCamp.data.id}`,
+      'PATCH',
+      {
+        sponsorName: 'Rebranded Web3 Sponsor',
+        title: 'Updated Editable Quest',
+        description: 'Updated description text',
+        categories: ['SOCIAL', 'CREATIVE'],
+        proofTypes: ['LINK_SUBMISSION', 'TEXT_RESPONSE'],
+        bannerUrl: 'https://cdn.example.com/banners/updated-banner.jpg',
+        rewardPerAction: 999,
+        targetSlots: 999,
+      },
+      adminToken
+    );
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.data.campaign.project.name, 'Rebranded Web3 Sponsor');
+    assert.equal(patchRes.data.campaign.title, 'Updated Editable Quest');
+    assert.equal(patchRes.data.campaign.category, 'SOCIAL,CREATIVE');
+    assert.equal(patchRes.data.campaign.proofType, 'LINK_SUBMISSION,TEXT_RESPONSE');
+    assert.equal(patchRes.data.campaign.bannerUrl, 'https://cdn.example.com/banners/updated-banner.jpg');
+    assert.equal(patchRes.data.campaign.rewardPerAction, 1.0);
+    assert.equal(patchRes.data.campaign.targetSlots, 2);
+
+    // Automated X Bio verification (`NQ-<referralCode>`)
+    const userFRes = await apiCall(baseUrl, '/api/auth/telegram', 'POST', {
+      mockUser: { telegramId: '10006', username: 'user_zeta', firstName: 'Zeta' },
+    });
+    assert.equal(userFRes.status, 200);
+    const userF = userFRes.data.user;
+    const userFToken = userFRes.data.sessionToken as string;
+    assert.equal(userF.xVerified, false);
+
+    // Cannot verify bio before binding handle
+    const noHandleVerify = await apiCall(baseUrl, '/api/user/x-handle/verify-bio', 'POST', {}, userFToken);
+    assert.equal(noHandleVerify.status, 400);
+
+    const bindF = await apiCall(baseUrl, '/api/user/x-handle', 'POST', { xHandle: '@zeta_web3' }, userFToken);
+    assert.equal(bindF.status, 200);
+    assert.equal(bindF.data.xVerified, false);
+
+    // Missing bio code returns 400
+    XVerificationService.verifyBioContainsCode = async () => ({ checked: true, matched: false });
+    const missingBioRes = await apiCall(baseUrl, '/api/user/x-handle/verify-bio', 'POST', {}, userFToken);
+    assert.equal(missingBioRes.status, 400);
+
+    // Matching NQ-<referralCode> in bio sets xVerified=true and grants one-time +3 Trust
+    XVerificationService.verifyBioContainsCode = async (_handle, code) => {
+      assert.equal(code, `NQ-${userF.referralCode}`);
+      return { checked: true, matched: true };
+    };
+    const matchedBioRes = await apiCall(baseUrl, '/api/user/x-handle/verify-bio', 'POST', {}, userFToken);
+    assert.equal(matchedBioRes.status, 200);
+    assert.equal(matchedBioRes.data.xVerified, true);
+    assert.equal(matchedBioRes.data.trustScore, 53);
+
+    // Re-verifying is idempotent (no double Trust bonus)
+    const repeatBioRes = await apiCall(baseUrl, '/api/user/x-handle/verify-bio', 'POST', {}, userFToken);
+    assert.equal(repeatBioRes.status, 200);
+    assert.equal(repeatBioRes.data.trustScore, 53);
+
+    // Admin low-slot & 100% completion alerts via TelegramBotService.notifyAdmins
+    const adminAlertMessages: string[] = [];
+    TelegramBotService.notifyAdmins = async (msg: string) => {
+      adminAlertMessages.push(msg);
+    };
+
+    const startF_edit = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: editTargetCamp.data.id, userId: userF.id },
+      userFToken
+    );
+    assert.equal(startF_edit.status, 201);
+    const submitF_edit = await apiCall(
+      baseUrl,
+      `/api/tasks/${startF_edit.data.taskInstance.id}/verify`,
+      'POST',
+      { proofType: 'TEXT_RESPONSE', payload: 'User F completion triggering low-slot alert.' },
+      userFToken
+    );
+    assert.equal(submitF_edit.status, 200);
+
+    const pendingAlerts1 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    const proofF1 = pendingAlerts1.data.find((p: any) => p.taskInstanceId === startF_edit.data.taskInstance.id);
+    assert.ok(proofF1);
+    const approveF1 = await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${proofF1.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+    assert.equal(approveF1.status, 200);
+    assert.ok(adminAlertMessages.some((m) => m.includes('Low Remaining Slots')));
+
+    // Second user completes final slot (2/2 -> 100% Completed alert)
+    const startE_edit = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: editTargetCamp.data.id, userId: userE.id },
+      userEToken
+    );
+    assert.equal(startE_edit.status, 201);
+    const submitE_edit = await apiCall(
+      baseUrl,
+      `/api/tasks/${startE_edit.data.taskInstance.id}/verify`,
+      'POST',
+      { proofType: 'TEXT_RESPONSE', payload: 'User E completion triggering 100% alert.' },
+      userEToken
+    );
+    assert.equal(submitE_edit.status, 200);
+
+    const pendingAlerts2 = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    const proofAlertE2 = pendingAlerts2.data.find((p: any) => p.taskInstanceId === startE_edit.data.taskInstance.id);
+    assert.ok(proofAlertE2);
+    const approveAlertE2 = await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${proofAlertE2.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+    assert.equal(approveAlertE2.status, 200);
+    assert.ok(adminAlertMessages.some((m) => m.includes('Campaign Completed (100%)')));
+
+    // Clean up edited test campaign & verify CLOSED campaigns reject PATCH
+    const closeCompletedRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${editTargetCamp.data.id}/close`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(closeCompletedRes.status, 200);
+
+    const closedPatchBlocked = await apiCall(
+      baseUrl,
+      `/api/campaigns/${editTargetCamp.data.id}`,
+      'PATCH',
+      { title: 'Should Fail On Closed' },
+      adminToken
+    );
+    assert.equal(closedPatchBlocked.status, 400);
+
+    const delEditCampRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${editTargetCamp.data.id}`,
+      'DELETE',
+      undefined,
+      adminToken
+    );
+    assert.equal(delEditCampRes.status, 200);
+    assert.equal(delEditCampRes.data.refundAmount, 0);
+    console.log('✅ EDIT-XBIO-ALERTS-01: PATCH edit, X bio NQ-code verify & admin low/complete alerts verified.');
+
     const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
     assert.equal(finalAudit.data.totalReferralBonuses, 1.0);
@@ -1860,6 +2060,8 @@ async function runTestPlan() {
     console.log('🎉 ALL MASTER TEST PLAN API & INVARIANT SUITES PASSED 100%!\n');
   } finally {
     TelegramBotService.verifyChannelMembership = origVerifyMembership;
+    TelegramBotService.notifyAdmins = origNotifyAdmins;
+    XVerificationService.verifyBioContainsCode = origVerifyBio;
     if (prevPasscode === undefined) delete process.env.ADMIN_PASSCODE;
     else process.env.ADMIN_PASSCODE = prevPasscode;
     if (prevDemoSeed === undefined) delete process.env.ENABLE_DEMO_SEED;
