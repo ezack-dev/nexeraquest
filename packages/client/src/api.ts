@@ -154,6 +154,12 @@ export const api = {
   // Contributor User
   getUserProfile: (userId: string) => request<any>(`/user/profile/${userId}`),
 
+  bindXHandle: (xHandle: string) =>
+    request<{ success: boolean; xHandle: string; message: string }>('/user/x-handle', {
+      method: 'POST',
+      body: JSON.stringify({ xHandle }),
+    }),
+
   getLeaderboard: () => request<any[]>('/user/leaderboard'),
 
   getUserBalance: (userId: string) => request<any>(`/user/balance/${userId}`),
@@ -212,6 +218,11 @@ export const api = {
     request<any>(`/admin/users/${id}/status`, {
       method: 'POST',
       body: JSON.stringify({ status, reason }),
+    }),
+  updateAdminUserXHandle: (id: string, xHandle: string | null) =>
+    request<any>(`/admin/users/${id}/x-handle`, {
+      method: 'POST',
+      body: JSON.stringify({ xHandle }),
     }),
   getAdminAuditEvents: (limit = 50) => request<any[]>(`/admin/audit-events?limit=${limit}`),
 

@@ -4,6 +4,7 @@ import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
 import { compressScreenshotFile } from '../../utils/imageCompression.js';
+import { isXQuestCampaign } from '../../utils/xValidation.js';
 import {
   X,
   ExternalLink,
@@ -14,6 +15,7 @@ import {
   ArrowRight,
   Upload,
   Trash2,
+  Link2,
 } from 'lucide-react';
 
 interface QuestModalProps {
@@ -33,6 +35,8 @@ export const QuestModal: React.FC<QuestModalProps> = ({
   const [taskInstance, setTaskInstance] = useState<TaskInstance | null>(existingTask || null);
   const [loading, setLoading] = useState<boolean>(false);
   const [proofPayload, setProofPayload] = useState<string>('');
+  const [xHandleInput, setXHandleInput] = useState<string>('');
+  const [bindingX, setBindingX] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [successResult, setSuccessResult] = useState<string | null>(null);
   const [claimedLocally, setClaimedLocally] = useState<boolean>(false);
@@ -82,6 +86,23 @@ export const QuestModal: React.FC<QuestModalProps> = ({
       setError(err.message || 'Verification failed');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const isXQuest = campaign.proofType === 'LINK_SUBMISSION' && isXQuestCampaign(campaign);
+
+  const handleQuickBindX = async () => {
+    if (!xHandleInput.trim()) return;
+    try {
+      setBindingX(true);
+      setError(null);
+      await api.bindXHandle(xHandleInput);
+      await refreshUser();
+      setXHandleInput('');
+    } catch (err: any) {
+      setError(err.message || 'Could not link X handle');
+    } finally {
+      setBindingX(false);
     }
   };
 
@@ -318,59 +339,108 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                       )}
                     </div>
                   ) : campaign.proofType !== 'AUTOMATIC_MEMBERSHIP' ? (
-                    <div>
-                      <label
-                        htmlFor="proof-payload-input"
-                        className="block text-xs font-medium text-slate-300 mb-1.5"
-                      >
-                        {campaign.proofType === 'LINK_SUBMISSION'
-                          ? 'Your Post or Repost URL'
-                          : 'Your Feedback or Bug Report'}
-                      </label>
-                      <textarea
-                        id="proof-payload-input"
-                        name="proofPayload"
-                        value={proofPayload}
-                        onChange={(e) => setProofPayload(e.target.value)}
-                        placeholder={
-                          campaign.proofType === 'LINK_SUBMISSION'
-                            ? 'https://x.com/your_handle/status/...'
-                            : 'Write your feedback here...'
-                        }
-                        rows={3}
-                        className="w-full nq-inset rounded-xl p-3 text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#38BDF8] transition"
-                      />
-                    </div>
+                      <div className="space-y-2.5">
+                        {isXQuest && (
+                          <div className="p-3 nq-inset rounded-xl space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <span className="font-medium text-slate-200 inline-flex items-center gap-1.5">
+                                <Link2 className="w-3.5 h-3.5 text-[#38BDF8]" />
+                                <span>X Account Verification</span>
+                              </span>
+                              {user.xHandle ? (
+                                <span className="nq-reward-pill px-2 py-0.5 rounded-md font-mono text-[11px]">
+                                  Linked: @{user.xHandle}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] font-mono text-amber-400">Handle not linked</span>
+                              )}
+                            </div>
+                            {!user.xHandle && (
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={xHandleInput}
+                                  onChange={(e) => setXHandleInput(e.target.value)}
+                                  placeholder="@your_x_handle"
+                                  className="flex-1 min-w-0 bg-[#07090F] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={bindingX || !xHandleInput.trim()}
+                                  onClick={handleQuickBindX}
+                                  className="nq-btn-secondary px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 disabled:opacity-50"
+                                >
+                                  {bindingX ? 'Linking...' : 'Link X'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div>
+                          <label
+                            htmlFor="proof-payload-input"
+                            className="block text-xs font-medium text-slate-300 mb-1.5"
+                          >
+                            {campaign.proofType === 'LINK_SUBMISSION'
+                              ? isXQuest
+                                ? 'Your X Post or Profile URL'
+                                : 'Your Proof URL'
+                              : 'Your Feedback or Bug Report'}
+                          </label>
+                          <textarea
+                            id="proof-payload-input"
+                            name="proofPayload"
+                            value={proofPayload}
+                            onChange={(e) => setProofPayload(e.target.value)}
+                            placeholder={
+                              campaign.proofType === 'LINK_SUBMISSION'
+                                ? user.xHandle && isXQuest
+                                  ? `https://x.com/${user.xHandle}/status/...`
+                                  : 'https://x.com/your_handle/status/...'
+                                : 'Write your feedback here...'
+                            }
+                            rows={3}
+                            className="w-full nq-inset rounded-xl p-3 text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#38BDF8] transition"
+                          />
+                          {isXQuest && (
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Requires a valid <span className="font-mono text-slate-400">https://x.com/...</span> post or profile link
+                              {user.xHandle ? ` authored by @${user.xHandle}.` : '.'}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                   ) : null}
 
-                  <button
-                    type="button"
-                    onClick={handleVerify}
-                    disabled={
-                      loading ||
-                      (campaign.proofType === 'SCREENSHOT_UPLOAD' && !proofPayload.startsWith('data:image/'))
-                    }
-                    className="w-full py-3 px-4 nq-btn-mint disabled:opacity-50 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 min-h-[46px]"
-                  >
-                    {loading ? (
-                      <Clock className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <>
-                        <ShieldCheck className="w-4 h-4" />
-                        <span>
-                          {campaign.proofType === 'AUTOMATIC_MEMBERSHIP'
-                            ? 'Check & Verify'
-                            : 'Submit Proof'}
-                        </span>
-                      </>
-                    )}
-                  </button>
+                      <button
+                        type="button"
+                        onClick={handleVerify}
+                        disabled={
+                          loading ||
+                          (campaign.proofType === 'SCREENSHOT_UPLOAD' && !proofPayload.startsWith('data:image/'))
+                        }
+                        className="w-full py-3 px-4 nq-btn-mint disabled:opacity-50 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 min-h-[46px]"
+                      >
+                        {loading ? (
+                          <Clock className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <>
+                            <ShieldCheck className="w-4 h-4" />
+                            <span>
+                              {campaign.proofType === 'AUTOMATIC_MEMBERSHIP'
+                                ? 'Check & Verify'
+                                : 'Submit Proof'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
-          )}
-        </div>
       </div>
-    </div>
-  );
+      </div>
+      );
 };

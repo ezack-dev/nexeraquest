@@ -3,6 +3,7 @@ import { LedgerService } from './ledgerService.js';
 import { TrustService } from './trustService.js';
 import { TelegramBotService } from './telegramBot.js';
 import { SettingsService } from './settingsService.js';
+import { isXQuest, parseAndCanonicalizeXProofUrl } from '../utils/xProofUtils.js';
 
 const SCREENSHOT_DATA_URL_REGEX = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i;
 const MAX_SCREENSHOT_PAYLOAD_CHARS = 1_500_000;
@@ -304,12 +305,54 @@ export class VerificationService {
       throw new Error('All reward slots for this campaign are already filled or pending review.');
     }
 
-    const trimmedPayload = payload.trim();
+    let finalPayload = payload.trim();
+
+    if (proofType === 'LINK_SUBMISSION') {
+      let urlObj: URL;
+      try {
+        urlObj = new URL(finalPayload);
+      } catch {
+        throw new Error('Please submit a valid https:// proof URL.');
+      }
+      if (urlObj.protocol !== 'https:') {
+        throw new Error('Proof URL must start with https://.');
+      }
+
+      if (isXQuest(campaign)) {
+        const parsedX = parseAndCanonicalizeXProofUrl(finalPayload);
+        if (!parsedX.ok) {
+          throw new Error(parsedX.error);
+        }
+
+        const submittingUser = await prisma.user.findUnique({
+          where: { id: userId },
+          select: { xHandle: true },
+        });
+
+        if (submittingUser?.xHandle && parsedX.authorHandle !== submittingUser.xHandle) {
+          throw new Error(
+            `Submitted X link belongs to @${parsedX.authorHandle}, which does not match your linked X handle @${submittingUser.xHandle}.`
+          );
+        }
+
+        const handleOwner = await prisma.user.findFirst({
+          where: { xHandle: parsedX.authorHandle },
+          select: { id: true },
+        });
+        if (handleOwner && handleOwner.id !== userId) {
+          throw new Error(
+            `The X handle @${parsedX.authorHandle} is already linked to another NexeraQuest account.`
+          );
+        }
+
+        finalPayload = parsedX.canonicalUrl;
+      }
+    }
 
     if (proofType === 'SCREENSHOT_UPLOAD') {
-      const isDataImg = SCREENSHOT_DATA_URL_REGEX.test(trimmedPayload);
-      const isHttpsImg = trimmedPayload.startsWith('https://');
-      if ((!isDataImg && !isHttpsImg) || trimmedPayload.length > MAX_SCREENSHOT_PAYLOAD_CHARS) {
+      const isDataImg = SCREENSHOT_DATA_URL_REGEX.test(finalPayload);
+      const isHttpsImg = finalPayload.startsWith('https://');
+      if ((!isDataImg && !isHttpsImg) || finalPayload.length > MAX_SCREENSHOT_PAYLOAD_CHARS) {
         throw new Error(
           'Invalid screenshot image. Please upload a PNG, JPEG, or WebP screenshot (under 1.5MB).'
         );
@@ -317,7 +360,7 @@ export class VerificationService {
     }
 
     // Anti-cheat: Check if identical payload was already submitted/verified by another user
-    const isDuplicate = await TrustService.checkDuplicateProof(trimmedPayload, taskInstanceId);
+    const isDuplicate = await TrustService.checkDuplicateProof(finalPayload, taskInstanceId);
     if (isDuplicate) {
       await TrustService.adjustTrustScore(
         userId,
@@ -333,7 +376,7 @@ export class VerificationService {
     return this.queueForAdminReview(
       taskInstanceId,
       proofType,
-      trimmedPayload,
+      finalPayload,
       'Proof submitted! Queued for admin review before reward payout.'
     );
   }

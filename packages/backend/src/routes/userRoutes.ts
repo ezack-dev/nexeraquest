@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { LedgerError, LedgerService } from '../services/ledgerService.js';
+import { recordAuditEvent } from '../services/auditService.js';
+import { isXQuest, normalizeXHandle } from '../utils/xProofUtils.js';
 import { computeIsAdmin, requireAuth } from '../middleware/authMiddleware.js';
 
 export const userRouter = Router();
@@ -146,6 +148,7 @@ userRouter.get('/profile/:id', requireAuth, async (req: Request, res: Response):
         firstName: user.firstName,
         lastName: user.lastName,
         photoUrl: user.photoUrl ?? null,
+        xHandle: user.xHandle ?? null,
         trustScore: user.trustScore,
         status: user.status,
         referralCode: user.referralCode,
@@ -164,6 +167,97 @@ userRouter.get('/profile/:id', requireAuth, async (req: Request, res: Response):
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+const bindXHandleBodySchema = z.object({
+  xHandle: z.string().trim().min(1, 'Enter your X username or profile URL.').max(120),
+});
+
+/**
+ * POST /api/user/x-handle
+ * Links a unique public X (@handle) to the contributor's account to prevent multi-account reuse
+ */
+userRouter.post('/x-handle', requireAuth, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const parsedBody = bindXHandleBodySchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: parsedBody.error.issues[0]?.message || 'Invalid X handle input.' });
+      return;
+    }
+
+    const normalized = normalizeXHandle(parsedBody.data.xHandle);
+    if (!normalized) {
+      res.status(400).json({
+        error: 'Invalid X handle. Enter @username or https://x.com/username (1-15 letters, numbers, or underscores).',
+      });
+      return;
+    }
+
+    const userId = req.auth!.userId;
+    const currentUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, xHandle: true },
+    });
+    if (!currentUser) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    if (currentUser.xHandle === normalized) {
+      res.json({ success: true, xHandle: normalized, message: `X handle @${normalized} is already linked.` });
+      return;
+    }
+
+    if (currentUser.xHandle) {
+      const priorXSubmissions = await prisma.taskInstance.findMany({
+        where: { userId, status: { in: ['SUBMITTED', 'APPROVED'] } },
+        include: { campaign: { select: { taskType: true, externalUrl: true } } },
+      });
+      if (priorXSubmissions.some((t) => isXQuest(t.campaign))) {
+        res.status(403).json({
+          error: `Your X handle (@${currentUser.xHandle}) is locked after X quest submissions. Contact an admin to update it.`,
+        });
+        return;
+      }
+    }
+
+    await prisma.$transaction(async (tx) => {
+      const owner = await tx.user.findFirst({
+        where: { xHandle: normalized, id: { not: userId } },
+        select: { id: true },
+      });
+      if (owner) {
+        throw new LedgerError(`The X handle @${normalized} is already linked to another NexeraQuest account.`, 409);
+      }
+
+      await tx.user.update({
+        where: { id: userId },
+        data: { xHandle: normalized },
+      });
+    });
+
+    await recordAuditEvent({
+      actorId: req.auth!.telegramId,
+      actorRole: 'USER',
+      action: 'USER_X_HANDLE_BOUND',
+      targetType: 'USER',
+      targetId: userId,
+      details: { xHandle: normalized },
+    });
+
+    res.json({
+      success: true,
+      xHandle: normalized,
+      message: `Linked X handle @${normalized} to your profile.`,
+    });
+  } catch (error: unknown) {
+    if (error instanceof LedgerError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Failed to link X handle';
+    res.status(500).json({ error: message });
   }
 });
 

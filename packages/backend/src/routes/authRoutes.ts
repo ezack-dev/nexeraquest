@@ -211,6 +211,7 @@ interface ResponseUserInput {
   firstName: string | null;
   lastName: string | null;
   photoUrl: string | null;
+  xHandle?: string | null;
   trustScore: number;
   status: string;
   referralCode: string;
@@ -225,6 +226,7 @@ function formatUserResponse(user: ResponseUserInput, authMode?: string) {
     firstName: user.firstName,
     lastName: user.lastName,
     photoUrl: user.photoUrl ?? null,
+    xHandle: user.xHandle ?? null,
     trustScore: user.trustScore,
     status: user.status,
     referralCode: user.referralCode,

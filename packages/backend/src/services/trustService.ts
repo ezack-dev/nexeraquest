@@ -1,4 +1,5 @@
 import { prisma } from '../prisma.js';
+import { parseAndCanonicalizeXProofUrl } from '../utils/xProofUtils.js';
 
 export class TrustService {
   /**
@@ -78,9 +79,17 @@ export class TrustService {
    */
   static async checkDuplicateProof(payload: string, excludeTaskInstanceId?: string): Promise<boolean> {
     if (!payload || payload.trim().length < 5) return false;
+    const rawTrimmed = payload.trim();
+    const candidates = new Set<string>([rawTrimmed]);
+
+    const parsedX = parseAndCanonicalizeXProofUrl(rawTrimmed);
+    if (parsedX.ok) {
+      candidates.add(parsedX.canonicalUrl);
+    }
+
     const existing = await prisma.proof.findFirst({
       where: {
-        payload: payload.trim(),
+        payload: { in: Array.from(candidates) },
         status: { in: ['VERIFIED', 'PENDING'] },
         ...(excludeTaskInstanceId ? { taskInstanceId: { not: excludeTaskInstanceId } } : {}),
       },

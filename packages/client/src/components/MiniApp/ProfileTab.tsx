@@ -4,7 +4,7 @@ import { api } from '../../api.js';
 import { LeaderboardEntry } from '../../types.js';
 import { UserAvatar } from '../UserAvatar.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
-import { Shield, Award, Users, Copy, Check, TrendingUp, Trophy } from 'lucide-react';
+import { Shield, Award, Users, Copy, Check, TrendingUp, Trophy, ExternalLink, Link2 } from 'lucide-react';
 
 function getTrustTierInfo(score: number) {
   if (score >= 80) {
@@ -44,10 +44,13 @@ function getTrustTierInfo(score: number) {
 }
 
 export const ProfileTab: React.FC = () => {
-  const { user, authMode, loading: authLoading, authConfig } = useAuth();
+  const { user, authMode, loading: authLoading, authConfig, refreshUser } = useAuth();
   const [profileData, setProfileData] = useState<any>(null);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [copied, setCopied] = useState<boolean>(false);
+  const [xInput, setXInput] = useState<string>('');
+  const [savingX, setSavingX] = useState<boolean>(false);
+  const [xFeedback, setXFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     api.getLeaderboard().then(setLeaderboard).catch(() => setLeaderboard([]));
@@ -62,6 +65,7 @@ export const ProfileTab: React.FC = () => {
       try {
         const data = await api.getUserProfile(user.id);
         setProfileData(data);
+        setXInput(data?.user?.xHandle ? `@${data.user.xHandle}` : '');
       } catch (err) {
         console.error('Failed to load profile:', err);
       }
@@ -133,19 +137,18 @@ export const ProfileTab: React.FC = () => {
                 </div>
               </div>
               <span
-                className={`text-[11px] font-mono font-medium px-2.5 py-1 rounded-lg border shrink-0 ${
-                  authMode === 'demo'
+                className={`text-[11px] font-mono font-medium px-2.5 py-1 rounded-lg border shrink-0 ${authMode === 'demo'
                     ? 'bg-white/[0.05] border-white/[0.08] text-slate-400'
                     : 'bg-[#2D8CFF]/15 border-[#2D8CFF]/30 text-[#38BDF8]'
-                }`}
+                  }`}
               >
                 {authMode === 'telegram_miniapp'
                   ? 'Mini App'
                   : authMode === 'telegram_widget'
-                  ? 'Telegram'
-                  : authMode === 'admin_passcode'
-                  ? 'Admin'
-                  : 'Sandbox'}
+                    ? 'Telegram'
+                    : authMode === 'admin_passcode'
+                      ? 'Admin'
+                      : 'Sandbox'}
               </span>
             </div>
 
@@ -277,6 +280,76 @@ export const ProfileTab: React.FC = () => {
             </div>
           </div>
 
+          {/* Linked X Account */}
+          <div className="p-5 nq-card rounded-2xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="profile-x-handle" className="font-display font-semibold text-sm text-white flex items-center gap-1.5">
+                <Link2 className="w-4 h-4 text-[#38BDF8]" />
+                <span>Linked X Account</span>
+              </label>
+              {displayUser?.xHandle ? (
+                <a
+                  href={`https://x.com/${displayUser.xHandle}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="nq-reward-pill px-2.5 py-0.5 rounded-lg font-mono text-xs inline-flex items-center gap-1 hover:opacity-90"
+                >
+                  <span>@{displayUser.xHandle}</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              ) : (
+                <span className="text-[11px] font-mono text-amber-400">Not Linked</span>
+              )}
+            </div>
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Bind your public X (@handle) so only your posts can be submitted for X quests. Tip: add your ownership code{' '}
+              <span className="font-mono text-slate-200 select-all">NQ-{displayUser?.referralCode || 'USER'}</span>{' '}
+              to your X bio for faster admin verification.
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!xInput.trim()) return;
+                try {
+                  setSavingX(true);
+                  setXFeedback(null);
+                  const res = await api.bindXHandle(xInput);
+                  await refreshUser();
+                  const freshProfile = user ? await api.getUserProfile(user.id) : null;
+                  if (freshProfile) setProfileData(freshProfile);
+                  setXInput(`@${res.xHandle}`);
+                  setXFeedback({ type: 'success', text: res.message });
+                } catch (err: any) {
+                  setXFeedback({ type: 'error', text: err.message || 'Failed to link X handle' });
+                } finally {
+                  setSavingX(false);
+                }
+              }}
+              className="flex items-center gap-2"
+            >
+              <input
+                id="profile-x-handle"
+                type="text"
+                value={xInput}
+                onChange={(e) => setXInput(e.target.value)}
+                placeholder="@your_x_handle or https://x.com/..."
+                className="flex-1 min-w-0 nq-inset rounded-xl px-3 py-2 text-xs text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
+              />
+              <button
+                type="submit"
+                disabled={savingX || !xInput.trim()}
+                className="nq-btn-secondary px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 min-h-[38px] disabled:opacity-50"
+              >
+                {savingX ? 'Saving...' : displayUser?.xHandle ? 'Update' : 'Link X'}
+              </button>
+            </form>
+            {xFeedback && (
+              <p className={`text-xs ${xFeedback.type === 'success' ? 'text-[#34F5BE]' : 'text-rose-400'}`}>
+                {xFeedback.text}
+              </p>
+            )}
+          </div>
+
           {/* Reputation History */}
           <div className="p-5 nq-card rounded-2xl space-y-3">
             <h3 className="text-sm font-display font-semibold text-white">Score History</h3>
@@ -296,9 +369,8 @@ export const ProfileTab: React.FC = () => {
                       <p className="text-[11px] text-slate-500">{new Date(evt.createdAt).toLocaleDateString()}</p>
                     </div>
                     <span
-                      className={`font-mono font-semibold text-xs tabular-nums shrink-0 ${
-                        evt.delta >= 0 ? 'text-[#34F5BE]' : 'text-rose-400'
-                      }`}
+                      className={`font-mono font-semibold text-xs tabular-nums shrink-0 ${evt.delta >= 0 ? 'text-[#34F5BE]' : 'text-rose-400'
+                        }`}
                     >
                       {evt.delta >= 0 ? `+${evt.delta}` : evt.delta}
                     </span>
@@ -334,9 +406,8 @@ export const ProfileTab: React.FC = () => {
                   return (
                     <div
                       key={entry.id}
-                      className={`p-2.5 nq-inset rounded-xl flex items-center justify-between gap-3 text-xs ${
-                        isMe ? 'border-[#38BDF8]/40 bg-[#2D8CFF]/10' : ''
-                      }`}
+                      className={`p-2.5 nq-inset rounded-xl flex items-center justify-between gap-3 text-xs ${isMe ? 'border-[#38BDF8]/40 bg-[#2D8CFF]/10' : ''
+                        }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-5 text-center font-mono font-bold text-slate-400 tabular-nums shrink-0">

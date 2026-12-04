@@ -1183,6 +1183,153 @@ async function runTestPlan() {
     assert.ok(Array.isArray(ledgerEntriesRes.data) && ledgerEntriesRes.data.length > 0);
     console.log('✅ IMP-ALL: Campaign pause/resume/top-up, filters, leaderboard, user directory, audit logs & notifications verified.');
 
+    // =========================================================================
+    // TEST SUITE 11: ZERO-COST X VERIFICATION HARDENING & HANDLE BINDING
+    // =========================================================================
+    const xCampRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        projectId: project.id,
+        title: 'Amplify Nexera on X',
+        description: 'Repost & share X announcement',
+        category: 'SOCIAL',
+        taskType: 'TWITTER_FOLLOW',
+        instructions: 'Submit your X post link',
+        externalUrl: 'https://x.com/NexeraQuest/status/1900000000000',
+        rewardPerAction: 1.00,
+        targetSlots: 5,
+        proofType: 'LINK_SUBMISSION',
+      },
+      adminToken
+    );
+    assert.equal(xCampRes.status, 201);
+    await apiCall(baseUrl, `/api/campaigns/${xCampRes.data.id}/fund`, 'POST', {}, adminToken);
+    const xCamp = xCampRes.data;
+
+    // 1. Handle validation & normalization
+    const badXBind = await apiCall(baseUrl, '/api/user/x-handle', 'POST', { xHandle: 'https://x.com/explore' }, userCToken);
+    assert.equal(badXBind.status, 400);
+
+    const bindUserC = await apiCall(baseUrl, '/api/user/x-handle', 'POST', { xHandle: '@User_Gamma_X' }, userCToken);
+    assert.equal(bindUserC.status, 200);
+    assert.equal(bindUserC.data.xHandle, 'user_gamma_x');
+
+    // Duplicate claim by another account -> 409 Conflict
+    const dupXClaim = await apiCall(
+      baseUrl,
+      '/api/user/x-handle',
+      'POST',
+      { xHandle: 'https://twitter.com/USER_GAMMA_X' },
+      userDToken
+    );
+    assert.equal(dupXClaim.status, 409);
+
+    const bindUserD = await apiCall(
+      baseUrl,
+      '/api/user/x-handle',
+      'POST',
+      { xHandle: 'https://x.com/User_Delta_X' },
+      userDToken
+    );
+    assert.equal(bindUserD.status, 200);
+    assert.equal(bindUserD.data.xHandle, 'user_delta_x');
+
+    // 2. Submit X proof rules (block non-X URLs, block mismatched handles, canonicalize URLs)
+    const startC_x = await apiCall(baseUrl, '/api/tasks/start', 'POST', { campaignId: xCamp.id, userId: userC.id }, userCToken);
+    assert.equal(startC_x.status, 201);
+
+    const nonXUrlFail = await apiCall(
+      baseUrl,
+      `/api/tasks/${startC_x.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://example.com/fake-post' },
+      userCToken
+    );
+    assert.equal(nonXUrlFail.status, 400);
+
+    const mismatchHandleFail = await apiCall(
+      baseUrl,
+      `/api/tasks/${startC_x.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://x.com/someone_else/status/123456789' },
+      userCToken
+    );
+    assert.equal(mismatchHandleFail.status, 400);
+    assert.match(mismatchHandleFail.data.error, /does not match your linked X handle/);
+
+    const validCanonicalSubmit = await apiCall(
+      baseUrl,
+      `/api/tasks/${startC_x.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://twitter.com/User_Gamma_X/status/55555555?s=20' },
+      userCToken
+    );
+    assert.equal(validCanonicalSubmit.status, 200);
+    assert.equal(validCanonicalSubmit.data.status, 'PENDING');
+
+    const storedProofC = await prisma.proof.findUnique({ where: { taskInstanceId: startC_x.data.taskInstance.id } });
+    assert.equal(storedProofC?.payload, 'https://x.com/user_gamma_x/status/55555555');
+
+    // 3. Self-service handle swap blocked once X proofs are pending/submitted (403), Admin unlink works (200)
+    const lockHandleRes = await apiCall(
+      baseUrl,
+      '/api/user/x-handle',
+      'POST',
+      { xHandle: 'new_gamma_x' },
+      userCToken
+    );
+    assert.equal(lockHandleRes.status, 403);
+
+    const adminUnlinkD = await apiCall(
+      baseUrl,
+      `/api/admin/users/${userD.id}/x-handle`,
+      'POST',
+      { xHandle: null },
+      adminToken
+    );
+    assert.equal(adminUnlinkD.status, 200);
+    assert.equal(adminUnlinkD.data.user.xHandle, null);
+
+    // 4. Canonical duplicate interception across unlinked twitter.com / ?s=20 URL variants
+    const startE_x = await apiCall(baseUrl, '/api/tasks/start', 'POST', { campaignId: xCamp.id, userId: userE.id }, userEToken);
+    assert.equal(startE_x.status, 201);
+    const submitE_x = await apiCall(
+      baseUrl,
+      `/api/tasks/${startE_x.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://x.com/unlinked_x_user/status/88888888' },
+      userEToken
+    );
+    assert.equal(submitE_x.status, 200);
+
+    const startD_x = await apiCall(baseUrl, '/api/tasks/start', 'POST', { campaignId: xCamp.id, userId: userD.id }, userDToken);
+    assert.equal(startD_x.status, 201);
+
+    // Unlinked User D cannot claim User C's linked handle URL
+    const stealBoundHandleUrl = await apiCall(
+      baseUrl,
+      `/api/tasks/${startD_x.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://mobile.twitter.com/User_Gamma_X/status/99999991' },
+      userDToken
+    );
+    assert.equal(stealBoundHandleUrl.status, 400);
+    assert.match(stealBoundHandleUrl.data.error, /already linked to another/);
+
+    // Unlinked User D copying User E's tweet via twitter.com?s=46 variant -> canonical duplicate intercepted!
+    const canonicalDupFail = await apiCall(
+      baseUrl,
+      `/api/tasks/${startD_x.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'https://twitter.com/Unlinked_X_User/status/88888888?s=46' },
+      userDToken
+    );
+    assert.equal(canonicalDupFail.status, 400);
+    assert.match(canonicalDupFail.data.error, /Plagiarism\/Sybil attempt flagged/);
+    console.log('✅ X-VERIFY: X URL canonicalization, handle binding/uniqueness, mismatch & canonical duplicate blocks verified.');
+
     const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
     assert.equal(finalAudit.data.totalReferralBonuses, 1.0);

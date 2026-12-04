@@ -8,6 +8,7 @@ import { VerificationService } from '../services/verificationService.js';
 import { SettingsService } from '../services/settingsService.js';
 import { TelegramBotService } from '../services/telegramBot.js';
 import { recordAuditEvent } from '../services/auditService.js';
+import { normalizeXHandle } from '../utils/xProofUtils.js';
 import { requireAdmin } from '../middleware/authMiddleware.js';
 
 export const adminRouter = Router();
@@ -49,6 +50,10 @@ const referralSettingsSchema = z.object({
 const updateUserStatusSchema = z.object({
   status: z.enum(['ACTIVE', 'FROZEN', 'SUSPENDED']),
   reason: z.string().trim().max(300).optional(),
+});
+
+const adminUpdateXHandleSchema = z.object({
+  xHandle: z.string().trim().max(120).nullable(),
 });
 
 /**
@@ -559,12 +564,14 @@ adminRouter.get('/users', async (req: Request, res: Response): Promise<void> => 
       where.status = statusFilter;
     }
     if (q) {
+      const cleanX = q.replace(/^@+/, '').toLowerCase();
       where.OR = [
         { username: { contains: q } },
         { firstName: { contains: q } },
         { lastName: { contains: q } },
         { telegramId: { contains: q } },
         { referralCode: { contains: q.toUpperCase() } },
+        ...(cleanX ? [{ xHandle: { contains: cleanX } }] : []),
       ];
     }
 
@@ -577,6 +584,7 @@ adminRouter.get('/users', async (req: Request, res: Response): Promise<void> => 
         firstName: true,
         lastName: true,
         photoUrl: true,
+        xHandle: true,
         status: true,
         trustScore: true,
         referralCode: true,
@@ -614,6 +622,7 @@ adminRouter.get('/users', async (req: Request, res: Response): Promise<void> => 
         firstName: u.firstName,
         lastName: u.lastName,
         photoUrl: u.photoUrl ?? null,
+        xHandle: u.xHandle ?? null,
         status: u.status,
         trustScore: u.trustScore,
         referralCode: u.referralCode,
@@ -684,6 +693,65 @@ adminRouter.post('/users/:id/status', async (req: Request, res: Response): Promi
     res.json({ success: true, user: updated });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to update user status';
+    res.status(500).json({ error: message });
+  }
+});
+
+/**
+ * POST /api/admin/users/:id/x-handle
+ * Admin can clear or reassign a contributor's linked X handle
+ */
+adminRouter.post('/users/:id/x-handle', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const parsedBody = adminUpdateXHandleSchema.safeParse(req.body ?? {});
+    if (!parsedBody.success) {
+      res.status(400).json({ error: 'Invalid X handle payload.' });
+      return;
+    }
+
+    const existing = await prisma.user.findUnique({ where: { id } });
+    if (!existing) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    const raw = parsedBody.data.xHandle;
+    let nextHandle: string | null = null;
+    if (raw && raw.length > 0) {
+      nextHandle = normalizeXHandle(raw);
+      if (!nextHandle) {
+        res.status(400).json({ error: 'Invalid X handle format.' });
+        return;
+      }
+      const owner = await prisma.user.findFirst({
+        where: { xHandle: nextHandle, id: { not: id } },
+        select: { id: true },
+      });
+      if (owner) {
+        res.status(409).json({ error: `X handle @${nextHandle} is already linked to another account.` });
+        return;
+      }
+    }
+
+    const updated = await prisma.user.update({
+      where: { id },
+      data: { xHandle: nextHandle },
+      select: { id: true, xHandle: true },
+    });
+
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'ADMIN_X_HANDLE_UPDATED',
+      targetType: 'USER',
+      targetId: id,
+      details: { previousXHandle: existing.xHandle, xHandle: nextHandle },
+    });
+
+    res.json({ success: true, user: updated });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to update user X handle';
     res.status(500).json({ error: message });
   }
 });
