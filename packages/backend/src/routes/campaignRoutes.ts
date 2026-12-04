@@ -5,6 +5,11 @@ import { prisma } from '../prisma.js';
 import { LedgerError, LedgerService } from '../services/ledgerService.js';
 import { recordAuditEvent } from '../services/auditService.js';
 import { optionalAuth, requireAdmin } from '../middleware/authMiddleware.js';
+import {
+  ALLOWED_CAMPAIGN_CATEGORIES,
+  ALLOWED_PROOF_TYPES,
+  parseAndValidateMultiEnum,
+} from '../utils/campaignMeta.js';
 
 export const campaignRouter = Router();
 
@@ -36,6 +41,13 @@ const normalizedBannerUrlSchema = z.preprocess(
     .optional()
 );
 
+const multiEnumField = z
+  .union([
+    z.string().trim().max(200),
+    z.array(z.string().trim().min(1).max(64)).min(1).max(10),
+  ])
+  .optional();
+
 const createCampaignSchema = z
   .object({
     projectId: z.string().trim().min(1).optional(),
@@ -44,14 +56,16 @@ const createCampaignSchema = z
     sponsorWebsite: z.string().trim().max(512).nullable().optional(),
     title: z.string().trim().min(1, 'Missing required campaign parameters').max(160),
     description: z.string().trim().max(2000).optional(),
-    category: z.string().trim().max(64).optional(),
+    category: multiEnumField,
+    categories: z.array(z.string().trim().min(1).max(64)).min(1).max(10).optional(),
     taskType: z.string().trim().max(64).optional(),
     instructions: z.string().trim().max(2000).optional(),
     externalUrl: z.string().trim().max(512).nullable().optional(),
     bannerUrl: normalizedBannerUrlSchema,
     rewardPerAction: z.coerce.number().finite().positive('Reward per completion must be positive'),
     targetSlots: z.coerce.number().finite().int('Target slots must be an integer').positive('Target slots must be positive'),
-    proofType: z.string().trim().max(64).optional(),
+    proofType: multiEnumField,
+    proofTypes: z.array(z.string().trim().min(1).max(64)).min(1).max(10).optional(),
   })
   .refine(
     (data) => Boolean((data.projectId && data.projectId.length > 0) || (data.sponsorName && data.sponsorName.length > 0)),
@@ -90,12 +104,12 @@ campaignRouter.get('/', optionalAuth, async (req: Request, res: Response): Promi
       where.projectId = projectId;
     }
 
-    if (typeof category === 'string' && category && category !== 'ALL') {
-      where.category = category;
+    if (typeof category === 'string' && category.trim() && category.trim().toUpperCase() !== 'ALL') {
+      where.category = { contains: category.trim().toUpperCase() };
     }
 
-    if (typeof proofType === 'string' && proofType && proofType !== 'ALL') {
-      where.proofType = proofType;
+    if (typeof proofType === 'string' && proofType.trim() && proofType.trim().toUpperCase() !== 'ALL') {
+      where.proofType = { contains: proofType.trim().toUpperCase() };
     }
 
     if (typeof search === 'string' && search.trim()) {
@@ -273,6 +287,7 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
       title,
       description,
       category,
+      categories,
       taskType,
       instructions,
       externalUrl,
@@ -280,7 +295,31 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
       rewardPerAction,
       targetSlots,
       proofType,
+      proofTypes,
     } = parsedBody.data;
+
+    const parsedCats = parseAndValidateMultiEnum(
+      categories ?? category,
+      ALLOWED_CAMPAIGN_CATEGORIES,
+      ['COMMUNITY']
+    );
+    if (!parsedCats.ok) {
+      res.status(400).json({ error: `Unsupported category "${parsedCats.invalidToken}".` });
+      return;
+    }
+
+    const parsedProofs = parseAndValidateMultiEnum(
+      proofTypes ?? proofType,
+      ALLOWED_PROOF_TYPES,
+      ['AUTOMATIC_MEMBERSHIP']
+    );
+    if (!parsedProofs.ok) {
+      res.status(400).json({ error: `Unsupported verification method "${parsedProofs.invalidToken}".` });
+      return;
+    }
+
+    const serializedCategory = parsedCats.values.join(',');
+    const serializedProofType = parsedProofs.values.join(',');
 
     const reward = Number(rewardPerAction.toFixed(2));
     const slots = targetSlots;
@@ -332,7 +371,7 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
           projectId: resolvedProjectId,
           title,
           description: description || '',
-          category: category || 'COMMUNITY',
+          category: serializedCategory,
           taskType: taskType || 'TELEGRAM_JOIN',
           instructions: instructions || '',
           externalUrl: externalUrl || null,
@@ -342,7 +381,7 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
           rewardPool,
           platformFee,
           totalCost,
-          proofType: proofType || 'AUTOMATIC_MEMBERSHIP',
+          proofType: serializedProofType,
           status: 'PENDING_REVIEW', // Created, awaiting escrow funding & admin approval
         },
         include: {
@@ -681,6 +720,48 @@ campaignRouter.post('/:id/close', requireAdmin, async (req: Request, res: Respon
       return;
     }
     const message = error instanceof Error ? error.message : 'Failed to close campaign';
+    res.status(500).json({ error: message });
+  }
+});
+
+/**
+ * DELETE /api/campaigns/:id
+ * Permanently removes a campaign, deletes its tasks/proofs everywhere, and refunds unspent escrow
+ */
+campaignRouter.delete('/:id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
+  try {
+    const id = String(req.params.id);
+    const result = await LedgerService.deleteCampaign(id);
+
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_DELETED',
+      targetType: 'CAMPAIGN',
+      targetId: id,
+      details: {
+        title: result.title,
+        projectId: result.projectId,
+        sponsorName: result.sponsorName,
+        refundAmount: result.refundAmount,
+        removedTaskCount: result.removedTaskCount,
+      },
+    });
+
+    res.json({
+      success: true,
+      message:
+        result.refundAmount > 0
+          ? `Campaign "${result.title}" removed everywhere and ${result.refundAmount.toFixed(2)} USDT unclaimed escrow refunded.`
+          : `Campaign "${result.title}" removed completely.`,
+      ...result,
+    });
+  } catch (error: unknown) {
+    if (error instanceof LedgerError) {
+      res.status(error.statusCode).json({ error: error.message });
+      return;
+    }
+    const message = error instanceof Error ? error.message : 'Failed to delete campaign';
     res.status(500).json({ error: message });
   }
 });

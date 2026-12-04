@@ -4,6 +4,7 @@ import { api } from '../../api.js';
 import { CreateCampaignModal } from './CreateCampaignModal.js';
 import { ExportModal } from './ExportModal.js';
 import { CampaignBanner } from '../common/CampaignBanner.js';
+import { formatCategoryList } from '../../utils/campaignMeta.js';
 import {
   Plus,
   PlusCircle,
@@ -17,6 +18,7 @@ import {
   Pause,
   Play,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 
 export const ProjectPortalView: React.FC = () => {
@@ -28,7 +30,9 @@ export const ProjectPortalView: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
   const [exportCampaign, setExportCampaign] = useState<Campaign | null>(null);
   const [confirmCloseTarget, setConfirmCloseTarget] = useState<Campaign | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<Campaign | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [topUpTarget, setTopUpTarget] = useState<Campaign | null>(null);
   const [topUpSlotsInput, setTopUpSlotsInput] = useState<string>('25');
@@ -44,6 +48,9 @@ export const ProjectPortalView: React.FC = () => {
       ]);
       setCampaigns(data);
       setProjects(projList);
+      setSponsorFilter((prev) =>
+        prev !== 'ALL' && !data.some((c: Campaign) => c.projectId === prev) ? 'ALL' : prev
+      );
     } catch (err) {
       console.error('Failed to load project campaigns:', err);
     } finally {
@@ -66,6 +73,20 @@ export const ProjectPortalView: React.FC = () => {
       setBanner({ type: 'error', text: err.message || 'Failed to close campaign' });
     } finally {
       setClosingId(null);
+    }
+  };
+
+  const executeDeleteCampaign = async (camp: Campaign) => {
+    try {
+      setDeletingId(camp.id);
+      const res = await api.deleteCampaign(camp.id);
+      setBanner({ type: 'success', text: res.message });
+      setConfirmDeleteTarget(null);
+      await fetchCampaigns();
+    } catch (err: any) {
+      setBanner({ type: 'error', text: err.message || 'Failed to delete campaign' });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -125,10 +146,14 @@ export const ProjectPortalView: React.FC = () => {
     .filter((c) => c.status !== 'CLOSED' && c.status !== 'REJECTED')
     .reduce((sum, c) => sum + Math.max(0, (c.targetSlots - c.completedSlots) * c.rewardPerAction), 0);
 
+  const activeSponsorProjects = projects.filter((p) =>
+    campaigns.some((c) => c.projectId === p.id)
+  );
+
   const selectedSponsorName =
     sponsorFilter === 'ALL'
       ? ''
-      : projects.find((p) => p.id === sponsorFilter)?.name || '';
+      : activeSponsorProjects.find((p) => p.id === sponsorFilter)?.name || '';
 
   return (
     <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-6 sm:py-8 space-y-6">
@@ -152,7 +177,7 @@ export const ProjectPortalView: React.FC = () => {
                 <span>Sponsor Studio · Escrow Live</span>
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[11px] font-mono text-slate-300 tabular-nums">
-                <span>{projects.length} Sponsors</span>
+                <span>{activeSponsorProjects.length} Sponsors</span>
                 <span className="text-slate-500">·</span>
                 <span>{campaigns.length} Campaigns</span>
               </span>
@@ -288,7 +313,7 @@ export const ProjectPortalView: React.FC = () => {
             </div>
           </div>
 
-          {projects.length > 1 && (
+          {activeSponsorProjects.length > 1 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               <button
                 type="button"
@@ -300,7 +325,7 @@ export const ProjectPortalView: React.FC = () => {
               >
                 All Sponsors
               </button>
-              {projects.map((p) => (
+              {activeSponsorProjects.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -433,11 +458,19 @@ export const ProjectPortalView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setConfirmCloseTarget(camp)}
-                          className="flex-1 py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl text-xs font-medium min-h-[38px] transition-colors"
+                          className="flex-1 py-2 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 rounded-xl text-xs font-medium min-h-[38px] transition-colors"
                         >
                           Close & Refund
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteTarget(camp)}
+                        className="py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl text-xs font-medium min-h-[38px] inline-flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
                     </div>
                   </div>
                 );
@@ -483,8 +516,8 @@ export const ProjectPortalView: React.FC = () => {
                             </div>
                           </div>
                         </td>
-                        <td className="p-4 text-xs text-slate-400 capitalize">
-                          {camp.category.toLowerCase()}
+                        <td className="p-4 text-xs text-slate-400">
+                          {formatCategoryList(camp.category)}
                         </td>
                         <td className="p-4 font-mono font-semibold text-[#34F5BE] tabular-nums">
                           {camp.rewardPerAction.toFixed(2)} USDT
@@ -567,11 +600,20 @@ export const ProjectPortalView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setConfirmCloseTarget(camp)}
-                              className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-lg text-xs font-medium transition inline-flex items-center"
+                              className="px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 rounded-lg text-xs font-medium transition inline-flex items-center"
                             >
                               <span>Close & Refund</span>
                             </button>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteTarget(camp)}
+                            className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-lg text-xs font-medium transition inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
+                          </button>
                         </td>
                       </tr>
                     );
@@ -617,9 +659,62 @@ export const ProjectPortalView: React.FC = () => {
                 type="button"
                 disabled={closingId === confirmCloseTarget.id}
                 onClick={() => executeCloseCampaign(confirmCloseTarget)}
-                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold min-h-[42px] transition-colors"
+                className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold min-h-[42px] transition-colors"
               >
                 {closingId === confirmCloseTarget.id ? 'Closing...' : 'Confirm Close & Refund'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Permanent Delete Confirmation */}
+      {confirmDeleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06070B]/80 backdrop-blur-md"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmDeleteTarget(null);
+          }}
+        >
+          <div className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            <h3 className="font-display text-base font-bold text-white">Delete Campaign Permanently</h3>
+            <p className="text-[13px] text-slate-400 leading-relaxed">
+              Removing <strong className="text-slate-200">{confirmDeleteTarget.title}</strong> deletes it completely
+              from Sponsor Dashboard, Quest Board, Admin Proof Queue, and My Quests.
+              {!['CLOSED', 'PENDING_REVIEW', 'REJECTED'].includes(confirmDeleteTarget.status) ? (
+                <>
+                  {' '}
+                  Any remaining unspent escrow (
+                  <strong className="text-[#34F5BE] font-mono tabular-nums">
+                    $
+                    {(
+                      Math.max(0, confirmDeleteTarget.targetSlots - confirmDeleteTarget.completedSlots) *
+                      confirmDeleteTarget.rewardPerAction
+                    ).toFixed(2)}{' '}
+                    USDT
+                  </strong>
+                  ) will be refunded automatically while settled contributor wallet balances remain safe.
+                </>
+              ) : (
+                ' Already-settled contributor wallet balances remain intact.'
+              )}
+            </p>
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteTarget(null)}
+                className="nq-btn-secondary flex-1 py-2.5 rounded-xl text-xs font-medium min-h-[42px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingId === confirmDeleteTarget.id}
+                onClick={() => executeDeleteCampaign(confirmDeleteTarget)}
+                className="flex-1 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-xl text-xs font-semibold min-h-[42px] transition-colors inline-flex items-center justify-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deletingId === confirmDeleteTarget.id ? 'Deleting...' : 'Confirm Delete'}</span>
               </button>
             </div>
           </div>

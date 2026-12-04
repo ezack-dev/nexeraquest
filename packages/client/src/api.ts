@@ -120,6 +120,11 @@ export const api = {
       method: 'POST',
     }),
 
+  deleteCampaign: (id: string) =>
+    request<any>(`/campaigns/${id}`, {
+      method: 'DELETE',
+    }),
+
   pauseCampaign: (id: string) =>
     request<any>(`/campaigns/${id}/pause`, {
       method: 'POST',
@@ -143,10 +148,10 @@ export const api = {
       body: JSON.stringify({ campaignId, userId }),
     }),
 
-  verifyTask: (taskId: string, payload?: string) =>
+  verifyTask: (taskId: string, payload?: string, proofType?: string) =>
     request<any>(`/tasks/${taskId}/verify`, {
       method: 'POST',
-      body: JSON.stringify({ payload }),
+      body: JSON.stringify({ payload, ...(proofType ? { proofType } : {}) }),
     }),
 
   getUserTasks: (userId: string) => request<any[]>(`/tasks/user/${userId}`),

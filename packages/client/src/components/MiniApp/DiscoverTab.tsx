@@ -4,6 +4,7 @@ import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { QuestModal } from './QuestModal.js';
 import { CampaignBanner } from '../common/CampaignBanner.js';
+import { formatProofMethodList, parseCategories } from '../../utils/campaignMeta.js';
 import {
   Search,
   CheckCircle2,
@@ -20,7 +21,8 @@ import {
 } from 'lucide-react';
 
 function getCategoryIcon(category: string) {
-  switch (category) {
+  const primary = parseCategories(category)[0];
+  switch (primary) {
     case 'COMMUNITY':
       return MessageSquare;
     case 'SOCIAL':
@@ -33,21 +35,6 @@ function getCategoryIcon(category: string) {
       return Palette;
     default:
       return MessageSquare;
-  }
-}
-
-function getProofBadgeLabel(proofType: string): string {
-  switch (proofType) {
-    case 'AUTOMATIC_MEMBERSHIP':
-      return 'Telegram Verify';
-    case 'LINK_SUBMISSION':
-      return 'Link Proof';
-    case 'SCREENSHOT_UPLOAD':
-      return 'Screenshot';
-    case 'TEXT_RESPONSE':
-      return 'Feedback';
-    default:
-      return 'Proof';
   }
 }
 
@@ -90,7 +77,10 @@ export const DiscoverTab: React.FC = () => {
       setUserTasks(taskData);
       setSelectedCampaign((prev) => {
         if (!prev) return null;
-        return campData.find((c: Campaign) => c.id === prev.id) || prev;
+        return (
+          campData.find((c: Campaign) => c.id === prev.id) ||
+          (selectedCategory === 'ALL' && selectedProofType === 'ALL' && !search ? null : prev)
+        );
       });
     } catch (err) {
       console.error('Failed to load campaigns:', err);
@@ -306,8 +296,8 @@ export const DiscoverTab: React.FC = () => {
                   }
                   bottomLeft={
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-200/95">
-                      <CategoryIcon className="w-3 h-3 text-[#38BDF8]" />
-                      <span>{getProofBadgeLabel(camp.proofType)}</span>
+                      <CategoryIcon className="w-3 h-3 text-[#38BDF8] shrink-0" />
+                      <span className="truncate">{formatProofMethodList(camp.proofType)}</span>
                     </span>
                   }
                 />

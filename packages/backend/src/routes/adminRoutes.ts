@@ -145,7 +145,14 @@ adminRouter.post('/campaigns/:id/review', async (req: Request, res: Response): P
 adminRouter.get('/proofs/pending', async (req: Request, res: Response): Promise<void> => {
   try {
     const proofs = await prisma.proof.findMany({
-      where: { status: 'PENDING' },
+      where: {
+        status: 'PENDING',
+        taskInstance: {
+          campaign: {
+            status: { notIn: ['CLOSED', 'REJECTED'] },
+          },
+        },
+      },
       include: {
         taskInstance: {
           include: {
@@ -197,6 +204,13 @@ adminRouter.post('/proofs/:id/decision', async (req: Request, res: Response): Pr
     const task = proof.taskInstance;
 
     if (decision === 'APPROVE') {
+      if (['CLOSED', 'REJECTED'].includes(task.campaign.status)) {
+        res.status(400).json({
+          error: `Cannot approve proof: campaign is ${task.campaign.status} and escrow is no longer active.`,
+        });
+        return;
+      }
+
       if (task.campaign.completedSlots >= task.campaign.targetSlots) {
         res.status(400).json({ error: 'Campaign has already reached maximum target slots' });
         return;

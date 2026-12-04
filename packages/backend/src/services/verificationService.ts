@@ -126,23 +126,26 @@ export class VerificationService {
       proofType: string;
     },
     proofPayload: string | null,
-    trustReason: string
+    trustReason: string,
+    overrideProofType?: string
   ) {
     if (campaign.completedSlots >= campaign.targetSlots) {
       throw new Error('Campaign has already reached maximum target slots');
     }
 
     if (proofPayload !== null) {
+      const resolvedProofType = overrideProofType || campaign.proofType.split(',')[0]?.trim() || 'AUTOMATIC_MEMBERSHIP';
       await prisma.proof.upsert({
         where: { taskInstanceId },
         update: {
+          proofType: resolvedProofType,
           payload: proofPayload,
           status: 'VERIFIED',
           verifiedAt: new Date(),
         },
         create: {
           taskInstanceId,
-          proofType: campaign.proofType,
+          proofType: resolvedProofType,
           payload: proofPayload,
           status: 'VERIFIED',
           verifiedAt: new Date(),
@@ -264,7 +267,8 @@ export class VerificationService {
         userId,
         campaign,
         `Verified via Telegram getChatMember (${channelTarget}) at ${new Date().toISOString()}`,
-        `Completed quest: ${campaign.title}`
+        `Completed quest: ${campaign.title}`,
+        'AUTOMATIC_MEMBERSHIP'
       );
 
       return {
@@ -277,7 +281,7 @@ export class VerificationService {
     // Fallback: Bot cannot inspect channel directly -> queue for Admin review (zero auto-payout)
     return this.queueForAdminReview(
       taskInstanceId,
-      campaign.proofType,
+      'AUTOMATIC_MEMBERSHIP',
       `Channel join claimed by @${user.username || user.telegramId} (target: ${channelTarget || 'N/A'})`,
       'Submitted for admin review! Reward will be credited once an admin approves.'
     );

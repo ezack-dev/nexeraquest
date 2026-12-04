@@ -158,8 +158,138 @@ export class LedgerService {
         });
       }
 
+      // Close out any lingering un-approved tasks/proofs since remaining slots are now refunded
+      const openTasks = await tx.taskInstance.findMany({
+        where: {
+          campaignId,
+          status: { in: ['STARTED', 'SUBMITTED'] },
+        },
+        select: { id: true },
+      });
+      if (openTasks.length > 0) {
+        const openTaskIds = openTasks.map((t) => t.id);
+        await tx.proof.updateMany({
+          where: {
+            taskInstanceId: { in: openTaskIds },
+            status: 'PENDING',
+          },
+          data: {
+            status: 'REJECTED',
+            rejectionReason: 'Campaign closed by sponsor before proof review',
+          },
+        });
+        await tx.taskInstance.updateMany({
+          where: { id: { in: openTaskIds } },
+          data: { status: 'ABANDONED' },
+        });
+      }
+
       const updated = await tx.campaign.findUniqueOrThrow({ where: { id: campaignId } });
       return { campaign: updated, refundAmount, unclaimedSlots };
+    });
+  }
+
+  /**
+   * Permanently removes a campaign and all its quest/proof/fraud references everywhere,
+   * while refunding any unspent escrow and detaching LedgerEntry campaign foreign keys
+   * so financial balances and audit solvency remain intact.
+   */
+  static async deleteCampaign(campaignId: string) {
+    return await prisma.$transaction(async (tx) => {
+      const campaign = await tx.campaign.findUnique({
+        where: { id: campaignId },
+        include: {
+          project: {
+            select: { name: true },
+          },
+        },
+      });
+      if (!campaign) {
+        throw new LedgerError('Campaign not found', 404);
+      }
+
+      const ledgerEntries = await tx.ledgerEntry.findMany({
+        where: { campaignId },
+        select: { type: true, direction: true, amount: true },
+      });
+
+      let totalDeposited = 0;
+      let totalRewardsEarned = 0;
+      let alreadyRefunded = 0;
+
+      for (const entry of ledgerEntries) {
+        if (entry.type === 'CAMPAIGN_DEPOSIT') {
+          totalDeposited += entry.amount;
+        } else if (entry.type === 'REWARD_EARNED' && entry.direction === 'CREDIT') {
+          totalRewardsEarned += entry.amount;
+        } else if (entry.type === 'CAMPAIGN_REFUND') {
+          alreadyRefunded += entry.amount;
+        }
+      }
+
+      const refundAmount = Number(
+        Math.max(0, totalDeposited - totalRewardsEarned - alreadyRefunded).toFixed(2)
+      );
+
+      if (refundAmount > 0) {
+        await tx.ledgerEntry.create({
+          data: {
+            campaignId: null,
+            type: 'CAMPAIGN_REFUND',
+            direction: 'DEBIT',
+            amount: refundAmount,
+            currency: 'USDT',
+            referenceId: `refund_${campaignId}`,
+            description: `Refund of unclaimed escrow upon removal of campaign "${campaign.title}".`,
+          },
+        });
+      }
+
+      // Preserve settled financial ledger entries while detaching FK so the campaign row can be removed cleanly
+      await tx.ledgerEntry.updateMany({
+        where: { campaignId },
+        data: { campaignId: null },
+      });
+
+      const tasks = await tx.taskInstance.findMany({
+        where: { campaignId },
+        select: { id: true },
+      });
+      const taskIds = tasks.map((t) => t.id);
+
+      if (taskIds.length > 0) {
+        await tx.proof.deleteMany({
+          where: { taskInstanceId: { in: taskIds } },
+        });
+        await tx.fraudCase.deleteMany({
+          where: {
+            OR: [
+              { subjectType: 'CAMPAIGN', subjectId: campaignId },
+              { subjectType: 'TASK_INSTANCE', subjectId: { in: taskIds } },
+            ],
+          },
+        });
+        await tx.taskInstance.deleteMany({
+          where: { campaignId },
+        });
+      } else {
+        await tx.fraudCase.deleteMany({
+          where: { subjectType: 'CAMPAIGN', subjectId: campaignId },
+        });
+      }
+
+      await tx.campaign.delete({
+        where: { id: campaignId },
+      });
+
+      return {
+        deletedCampaignId: campaignId,
+        title: campaign.title,
+        projectId: campaign.projectId,
+        sponsorName: campaign.project?.name || 'Sponsor',
+        refundAmount,
+        removedTaskCount: taskIds.length,
+      };
     });
   }
 

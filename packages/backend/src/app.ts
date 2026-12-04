@@ -96,11 +96,17 @@ export function createApp() {
     keyPrefix: 'api_admin_passcode',
     message: 'Too many admin passcode attempts. Try again in 15 minutes.',
   });
-  const writeActionLimiter = createRateLimiter({
+  const taskWriteLimiter = createRateLimiter({
     windowMs: 60_000,
-    maxRequests: 60,
-    keyPrefix: 'api_write',
+    maxRequests: 120,
+    keyPrefix: 'api_task_write',
     message: 'Action rate limit exceeded. Please wait a minute.',
+  });
+  const withdrawWriteLimiter = createRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 30,
+    keyPrefix: 'api_withdraw_write',
+    message: 'Withdrawal rate limit exceeded. Please wait a minute.',
   });
 
   app.use('/api', (req, res, next) => {
@@ -113,8 +119,11 @@ export function createApp() {
   app.use('/api/auth/admin-login', adminPasscodeLimiter);
   app.use('/api/auth/telegram', authLimiter);
   app.use('/api/auth/telegram-widget', authLimiter);
-  app.use('/api/tasks', writeActionLimiter);
-  app.use('/api/user/withdraw', writeActionLimiter);
+  app.use('/api/tasks', (req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') return next();
+    taskWriteLimiter(req, res, next);
+  });
+  app.use('/api/user/withdraw', withdrawWriteLimiter);
 
   // Request logger
   app.use((req, res, next) => {

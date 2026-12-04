@@ -1,8 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { api } from '../../api.js';
 import { compressScreenshotFile } from '../../utils/imageCompression.js';
+import { isXHostname } from '../../utils/xValidation.js';
+import { CAMPAIGN_CATEGORY_OPTIONS, PROOF_TYPE_OPTIONS } from '../../utils/campaignMeta.js';
 import { CampaignBanner } from '../common/CampaignBanner.js';
-import { X, AlertCircle, ImagePlus, Link2, Sparkles, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, AlertCircle, ImagePlus, Link2, Sparkles, ChevronDown, ChevronUp, Check } from 'lucide-react';
 
 interface CreateCampaignModalProps {
   defaultSponsorName?: string;
@@ -10,27 +12,19 @@ interface CreateCampaignModalProps {
   onCreated: () => void;
 }
 
-const CATEGORIES = [
-  { id: 'COMMUNITY', label: 'Community' },
-  { id: 'SOCIAL', label: 'Social (X)' },
-  { id: 'GROWTH', label: 'Growth' },
-  { id: 'CREATIVE', label: 'Creative' },
-  { id: 'TESTING', label: 'Testnet' },
-] as const;
+function deriveTaskType(categories: string[], proofTypes: string[], externalUrl: string): string {
+  if (isXHostname(externalUrl)) return 'TWITTER_FOLLOW';
+  if (proofTypes.includes('AUTOMATIC_MEMBERSHIP') || categories.includes('COMMUNITY')) return 'TELEGRAM_JOIN';
+  if (categories.includes('GROWTH')) return 'REFERRAL';
+  if (categories.includes('TESTING') || proofTypes.includes('TEXT_RESPONSE')) return 'FEEDBACK';
+  return 'CONTENT_SUBMIT';
+}
 
-const PROOF_OPTIONS = [
-  { id: 'AUTOMATIC_MEMBERSHIP', label: 'Auto Bot Check', hint: 'Instant Telegram check' },
-  { id: 'LINK_SUBMISSION', label: 'Post / Action URL', hint: 'Verify tweet or link' },
-  { id: 'SCREENSHOT_UPLOAD', label: 'Screenshot Proof', hint: 'Visual submission' },
-  { id: 'TEXT_RESPONSE', label: 'Written Report', hint: 'Detailed text review' },
-] as const;
-
-function deriveTaskType(category: string, proofType: string): string {
-  if (category === 'SOCIAL' || proofType === 'LINK_SUBMISSION') return 'TWITTER_FOLLOW';
-  if (category === 'GROWTH') return 'REFERRAL';
-  if (category === 'CREATIVE') return 'CONTENT_SUBMIT';
-  if (category === 'TESTING' || proofType === 'TEXT_RESPONSE') return 'FEEDBACK';
-  return 'TELEGRAM_JOIN';
+function toggleSelection(current: string[], itemId: string): string[] {
+  if (current.includes(itemId)) {
+    return current.length > 1 ? current.filter((v) => v !== itemId) : current;
+  }
+  return [...current, itemId];
 }
 
 export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
@@ -47,8 +41,8 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
 
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [category, setCategory] = useState('COMMUNITY');
-  const [proofType, setProofType] = useState('AUTOMATIC_MEMBERSHIP');
+  const [categories, setCategories] = useState<string[]>(['COMMUNITY']);
+  const [proofTypes, setProofTypes] = useState<string[]>(['AUTOMATIC_MEMBERSHIP']);
   const [instructions, setInstructions] = useState('');
   const [externalUrl, setExternalUrl] = useState('');
   const [bannerUrl, setBannerUrl] = useState('');
@@ -101,14 +95,14 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
         sponsorWebsite: sponsorWebsite.trim() || undefined,
         title: title.trim(),
         description: description.trim(),
-        category,
-        taskType: deriveTaskType(category, proofType),
+        category: categories.join(','),
+        taskType: deriveTaskType(categories, proofTypes, externalUrl),
         instructions: instructions.trim(),
         externalUrl: externalUrl.trim() || null,
         bannerUrl: bannerUrl.trim() || null,
         rewardPerAction: reward,
         targetSlots: slots,
-        proofType,
+        proofType: proofTypes.join(','),
       });
 
       await api.fundCampaign(created.id);
@@ -177,7 +171,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
 
             <CampaignBanner
               bannerUrl={bannerUrl.trim() || null}
-              category={category}
+              category={categories.join(',')}
               sponsorName={sponsorName.trim() || 'Sponsor Brand'}
               title={title.trim() || 'Your Web3 Quest Title'}
               subtitle={title.trim() || 'Preview how contributors will see your quest card'}
@@ -313,23 +307,30 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
             />
           </div>
 
-          {/* Manual Pill Selectors (no native dropdowns) */}
+          {/* Multi-Select Pill Controls (no native dropdowns) */}
           <div className="space-y-2">
-            <span className="block text-xs text-slate-300 font-medium">Category</span>
-            <div className="flex flex-wrap gap-1.5">
-              {CATEGORIES.map((cat) => {
-                const active = category === cat.id;
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-xs text-slate-300 font-medium">Categories *</span>
+              <span className="text-[11px] font-mono text-[#38BDF8]">
+                Select multiple ({categories.length})
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Select one or more campaign categories">
+              {CAMPAIGN_CATEGORY_OPTIONS.map((cat) => {
+                const active = categories.includes(cat.id);
                 return (
                   <button
                     key={cat.id}
                     type="button"
-                    onClick={() => setCategory(cat.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${active
+                    aria-pressed={active}
+                    onClick={() => setCategories((prev) => toggleSelection(prev, cat.id))}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${active
                         ? 'bg-gradient-to-r from-[#2D8CFF] to-[#38BDF8] text-[#05070C] font-semibold border-transparent shadow-sm'
                         : 'bg-[#07090F] border-white/[0.08] text-slate-300 hover:text-white hover:border-white/[0.18]'
                       }`}
                   >
-                    {cat.label}
+                    {active && <Check className="w-3.5 h-3.5 shrink-0" />}
+                    <span>{cat.id === 'SOCIAL' ? 'Social (X)' : cat.label}</span>
                   </button>
                 );
               })}
@@ -337,22 +338,42 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
           </div>
 
           <div className="space-y-2">
-            <span className="block text-xs text-slate-300 font-medium">Verification Method</span>
-            <div className="grid grid-cols-2 gap-2">
-              {PROOF_OPTIONS.map((opt) => {
-                const active = proofType === opt.id;
+            <div className="flex items-center justify-between gap-2">
+              <span className="block text-xs text-slate-300 font-medium">Verification Methods *</span>
+              <span className="text-[11px] font-mono text-[#34F5BE]">
+                Select multiple ({proofTypes.length})
+              </span>
+            </div>
+            <div
+              className="grid grid-cols-2 gap-2"
+              role="group"
+              aria-label="Select one or more verification methods"
+            >
+              {PROOF_TYPE_OPTIONS.map((opt) => {
+                const active = proofTypes.includes(opt.id);
                 return (
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setProofType(opt.id)}
-                    className={`text-left px-3 py-2 rounded-xl border transition ${active
+                    aria-pressed={active}
+                    onClick={() => setProofTypes((prev) => toggleSelection(prev, opt.id))}
+                    className={`text-left px-3 py-2 rounded-xl border transition flex items-start justify-between gap-2 ${active
                         ? 'bg-[#38BDF8]/12 border-[#38BDF8]/45 text-white'
                         : 'bg-[#07090F] border-white/[0.08] text-slate-300 hover:border-white/[0.18]'
                       }`}
                   >
-                    <div className="text-xs font-semibold">{opt.label}</div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">{opt.hint}</div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold">{opt.label}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{opt.hint}</div>
+                    </div>
+                    <span
+                      className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition ${active
+                          ? 'bg-[#38BDF8] border-[#38BDF8] text-[#05070C]'
+                          : 'border-white/[0.18] bg-transparent'
+                        }`}
+                    >
+                      {active && <Check className="w-3 h-3 stroke-[3]" />}
+                    </span>
                   </button>
                 );
               })}

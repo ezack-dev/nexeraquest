@@ -5,6 +5,7 @@ import { TaskInstance } from '../../types.js';
 import { SignInPromptCard } from '../SignInPromptCard.js';
 import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
 import { QuestModal } from './QuestModal.js';
+import { formatCategoryList } from '../../utils/campaignMeta.js';
 import { CheckCircle2, Clock, AlertTriangle, ArrowRight } from 'lucide-react';
 
 type TaskStatusFilter = 'ALL' | 'STARTED' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
@@ -138,8 +139,8 @@ export const MyTasksTab: React.FC = () => {
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex-1 min-w-0">
-                    <span className="text-[11px] font-medium text-[#38BDF8] capitalize">
-                      {(task.campaign?.category || 'quest').toLowerCase()}
+                    <span className="text-[11px] font-medium text-[#38BDF8]">
+                      {formatCategoryList(task.campaign?.category || 'COMMUNITY')}
                     </span>
                     <h3 className="font-display text-[15px] font-semibold text-white mt-0.5 leading-snug break-words">
                       {task.campaign?.title}
@@ -189,7 +190,7 @@ export const MyTasksTab: React.FC = () => {
                   </div>
                 )}
 
-                {task.campaign && (isStarted || (isRejected && task.campaign.status === 'ACTIVE')) && (
+                {task.campaign && task.campaign.status === 'ACTIVE' && (isStarted || isRejected) && (
                   <button
                     type="button"
                     onClick={() => setActiveTask(task)}
@@ -198,6 +199,12 @@ export const MyTasksTab: React.FC = () => {
                     <span>{isStarted ? 'Submit Verification' : 'Resubmit Proof'}</span>
                     <ArrowRight className="w-3.5 h-3.5 text-[#38BDF8]" />
                   </button>
+                )}
+
+                {task.campaign && task.campaign.status !== 'ACTIVE' && !isApproved && (
+                  <p className="text-[11px] text-slate-500 font-mono">
+                    Campaign status: {task.campaign.status.toLowerCase()}
+                  </p>
                 )}
               </div>
             );

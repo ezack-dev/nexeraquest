@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Palette, Send, Share2, Sparkles, Terminal, TrendingUp } from 'lucide-react';
+import { parseCategories } from '../../utils/campaignMeta.js';
 
 export interface BannerTheme {
   gradientClass: string;
@@ -60,12 +61,13 @@ const BANNER_THEMES: Record<string, BannerTheme> = {
 };
 
 export function getBannerTheme(category?: string): BannerTheme {
-  const key = (category || 'COMMUNITY').toUpperCase();
-  return BANNER_THEMES[key] || BANNER_THEMES.COMMUNITY;
+  const primary = parseCategories(category)[0] || 'COMMUNITY';
+  return BANNER_THEMES[primary] || BANNER_THEMES.COMMUNITY;
 }
 
 function CategoryGlyph({ category, className }: { category?: string; className?: string }) {
-  switch ((category || '').toUpperCase()) {
+  const primary = parseCategories(category)[0] || 'COMMUNITY';
+  switch (primary) {
     case 'SOCIAL':
       return <Share2 className={className} />;
     case 'GROWTH':
@@ -114,7 +116,8 @@ export const CampaignBanner: React.FC<CampaignBannerProps> = ({
     setImgFailed(false);
   }, [bannerUrl]);
 
-  const theme = getBannerTheme(category);
+  const categoriesList = parseCategories(category);
+  const theme = getBannerTheme(categoriesList[0]);
   const showCustomImage = Boolean(bannerUrl && !imgFailed);
   const sponsorInitials = (sponsorName || 'NQ')
     .trim()
@@ -163,9 +166,9 @@ export const CampaignBanner: React.FC<CampaignBannerProps> = ({
       {/* Overlay Badges */}
       <div className="relative z-10 h-full flex flex-col justify-between p-3 sm:p-3.5">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
             {showSponsorBadge && sponsorName && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#06080E]/75 backdrop-blur-md border border-white/[0.14] text-[11px] font-medium text-white truncate max-w-[180px]">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#06080E]/75 backdrop-blur-md border border-white/[0.14] text-[11px] font-medium text-white truncate max-w-[160px]">
                 <span
                   className="w-4 h-4 rounded-md flex items-center justify-center text-[9px] font-display font-bold shrink-0"
                   style={{
@@ -178,12 +181,26 @@ export const CampaignBanner: React.FC<CampaignBannerProps> = ({
                 <span className="truncate">{sponsorName}</span>
               </span>
             )}
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg backdrop-blur-md border text-[10px] font-semibold tracking-wide uppercase ${theme.pillClass}`}
-            >
-              <Sparkles className="w-2.5 h-2.5 shrink-0" />
-              <span>{theme.label}</span>
-            </span>
+            {categoriesList.slice(0, 2).map((catKey) => {
+              const catTheme = getBannerTheme(catKey);
+              return (
+                <span
+                  key={catKey}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg backdrop-blur-md border text-[10px] font-semibold tracking-wide uppercase ${catTheme.pillClass}`}
+                >
+                  <Sparkles className="w-2.5 h-2.5 shrink-0" />
+                  <span>{catTheme.label}</span>
+                </span>
+              );
+            })}
+            {categoriesList.length > 2 && (
+              <span
+                title={categoriesList.map((c) => getBannerTheme(c).label).join(', ')}
+                className="inline-flex items-center px-1.5 py-0.5 rounded-lg bg-[#06080E]/75 backdrop-blur-md border border-white/[0.14] text-[10px] font-mono text-slate-200"
+              >
+                +{categoriesList.length - 2}
+              </span>
+            )}
           </div>
 
           {topRight && <div className="shrink-0">{topRight}</div>}

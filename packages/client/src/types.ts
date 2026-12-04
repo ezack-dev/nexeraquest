@@ -27,8 +27,8 @@ export interface Campaign {
   project?: Project;
   title: string;
   description: string;
-  category: 'COMMUNITY' | 'SOCIAL' | 'GROWTH' | 'CREATIVE' | 'TESTING';
-  taskType: 'TELEGRAM_JOIN' | 'TWITTER_FOLLOW' | 'REFERRAL' | 'CONTENT_SUBMIT' | 'FEEDBACK';
+  category: string;
+  taskType: string;
   instructions: string;
   externalUrl?: string | null;
   bannerUrl?: string | null;
@@ -38,7 +38,7 @@ export interface Campaign {
   rewardPool: number;
   platformFee: number;
   totalCost: number;
-  proofType: 'AUTOMATIC_MEMBERSHIP' | 'LINK_SUBMISSION' | 'SCREENSHOT_UPLOAD' | 'TEXT_RESPONSE';
+  proofType: string;
   status: 'DRAFT' | 'PENDING_REVIEW' | 'ACTIVE' | 'PAUSED' | 'COMPLETED' | 'CLOSED' | 'REJECTED';
   rejectionReason?: string;
   pendingReviewSlots?: number;

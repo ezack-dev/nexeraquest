@@ -1434,6 +1434,380 @@ async function runTestPlan() {
     assert.equal(reuseSponsorDataUrlCamp.data.bannerUrl, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
     console.log('✅ SPONSOR-01: Manual sponsor auto-creation, case-insensitive reuse & bannerUrl sanitization verified.');
 
+    // DELETE-01: Close & Refund cleanup + Complete Permanent Delete removal across all views & ledger solvency
+    const closeCleanupCamp = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'Manual Banner DEX',
+        title: 'Close Cleanup Verification Quest',
+        description: 'Tests closing clears pending admin proofs and in-progress contributor quests',
+        category: 'TESTING',
+        taskType: 'FEEDBACK',
+        instructions: 'Submit short test report.',
+        rewardPerAction: 1.0,
+        targetSlots: 5,
+        proofType: 'TEXT_RESPONSE',
+      },
+      adminToken
+    );
+    assert.equal(closeCleanupCamp.status, 201);
+    const fundCloseCleanup = await apiCall(
+      baseUrl,
+      `/api/campaigns/${closeCleanupCamp.data.id}/fund`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(fundCloseCleanup.status, 200);
+
+    // User C submits proof (PENDING), User E leaves task STARTED
+    const startC_close = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: closeCleanupCamp.data.id, userId: userC.id },
+      userCToken
+    );
+    assert.equal(startC_close.status, 201);
+    const submitC_close = await apiCall(
+      baseUrl,
+      `/api/tasks/${startC_close.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'Detailed test report from User C before campaign close.' },
+      userCToken
+    );
+    assert.equal(submitC_close.status, 200);
+
+    const startE_close = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: closeCleanupCamp.data.id, userId: userE.id },
+      userEToken
+    );
+    assert.equal(startE_close.status, 201);
+
+    const pendingBeforeClose = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    assert.equal(pendingBeforeClose.status, 200);
+    const lingeringProof = pendingBeforeClose.data.find(
+      (p: any) => p.taskInstanceId === startC_close.data.taskInstance.id
+    );
+    assert.ok(lingeringProof);
+
+    // Close campaign -> must reject pending proof cleanly, abandon open tasks, and block late approval
+    const closeCleanupRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${closeCleanupCamp.data.id}/close`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(closeCleanupRes.status, 200);
+    assert.equal(closeCleanupRes.data.refundAmount, 5.0);
+
+    const pendingAfterClose = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    assert.equal(
+      pendingAfterClose.data.some((p: any) => p.taskInstanceId === startC_close.data.taskInstance.id),
+      false
+    );
+
+    const lateApproveBlocked = await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${lingeringProof.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+    assert.equal(lateApproveBlocked.status, 400);
+
+    const userETasksAfterClose = await apiCall(
+      baseUrl,
+      `/api/tasks/user/${userE.id}`,
+      'GET',
+      undefined,
+      userEToken
+    );
+    assert.equal(
+      userETasksAfterClose.data.some((t: any) => t.campaignId === closeCleanupCamp.data.id),
+      false
+    );
+
+    // Paid-then-deleted test campaign: 1 approved payout ($2.00) + 1 unclaimed slot ($2.00 refunded on delete)
+    const paidDeleteCamp = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'Ephemeral Protocol',
+        title: 'Paid Then Deleted Quest',
+        description: 'Ensures permanent deletion removes campaign everywhere without breaking settled balances or ledger',
+        category: 'TESTING',
+        taskType: 'FEEDBACK',
+        instructions: 'Submit short test report.',
+        rewardPerAction: 2.0,
+        targetSlots: 2,
+        proofType: 'TEXT_RESPONSE',
+      },
+      adminToken
+    );
+    assert.equal(paidDeleteCamp.status, 201);
+    const fundPaidDelete = await apiCall(
+      baseUrl,
+      `/api/campaigns/${paidDeleteCamp.data.id}/fund`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(fundPaidDelete.status, 200);
+
+    const startC_paid = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: paidDeleteCamp.data.id, userId: userC.id },
+      userCToken
+    );
+    assert.equal(startC_paid.status, 201);
+    const submitC_paid = await apiCall(
+      baseUrl,
+      `/api/tasks/${startC_paid.data.taskInstance.id}/verify`,
+      'POST',
+      { payload: 'User C submission before permanent removal.' },
+      userCToken
+    );
+    assert.equal(submitC_paid.status, 200);
+
+    const pendingForPaid = await apiCall(baseUrl, '/api/admin/proofs/pending', 'GET', undefined, adminToken);
+    const paidProof = pendingForPaid.data.find((p: any) => p.taskInstanceId === startC_paid.data.taskInstance.id);
+    assert.ok(paidProof);
+
+    const approvePaidProof = await apiCall(
+      baseUrl,
+      `/api/admin/proofs/${paidProof.id}/decision`,
+      'POST',
+      { decision: 'APPROVE' },
+      adminToken
+    );
+    assert.equal(approvePaidProof.status, 200);
+
+    const userCBalanceBeforeDelete = await apiCall(
+      baseUrl,
+      `/api/user/balance/${userC.id}`,
+      'GET',
+      undefined,
+      userCToken
+    );
+    assert.equal(userCBalanceBeforeDelete.status, 200);
+
+    // Non-admin cannot delete campaigns
+    const nonAdminDelete = await apiCall(
+      baseUrl,
+      `/api/campaigns/${paidDeleteCamp.data.id}`,
+      'DELETE',
+      undefined,
+      userCToken
+    );
+    assert.equal(nonAdminDelete.status, 403);
+
+    // Permanently delete all test campaigns (paid active, already-closed, active full, unfunded pending)
+    const delPaidRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${paidDeleteCamp.data.id}`,
+      'DELETE',
+      undefined,
+      adminToken
+    );
+    assert.equal(delPaidRes.status, 200);
+    assert.equal(delPaidRes.data.refundAmount, 2.0);
+    assert.equal(delPaidRes.data.removedTaskCount, 1);
+
+    const delClosedRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${closeCleanupCamp.data.id}`,
+      'DELETE',
+      undefined,
+      adminToken
+    );
+    assert.equal(delClosedRes.status, 200);
+    assert.equal(delClosedRes.data.refundAmount, 0); // Already refunded on close
+    assert.equal(delClosedRes.data.removedTaskCount, 2);
+
+    const delActiveRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${manualHttpsCamp.data.id}`,
+      'DELETE',
+      undefined,
+      adminToken
+    );
+    assert.equal(delActiveRes.status, 200);
+    assert.equal(delActiveRes.data.refundAmount, 5.0);
+
+    const delPendingRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${reuseSponsorDataUrlCamp.data.id}`,
+      'DELETE',
+      undefined,
+      adminToken
+    );
+    assert.equal(delPendingRes.status, 200);
+    assert.equal(delPendingRes.data.refundAmount, 0);
+
+    // Verify deleted campaigns are completely gone from public list, admin list, detail endpoint, My Quests, and DB tables
+    const publicAfterDelete = await apiCall(baseUrl, '/api/campaigns', 'GET');
+    const adminAfterDelete = await apiCall(baseUrl, '/api/campaigns?status=ALL', 'GET', undefined, adminToken);
+    const pendingCampAfterDelete = await apiCall(
+      baseUrl,
+      '/api/admin/campaigns/pending',
+      'GET',
+      undefined,
+      adminToken
+    );
+    const userCTasksAfterDelete = await apiCall(baseUrl, `/api/tasks/user/${userC.id}`, 'GET', undefined, userCToken);
+    const detailGone = await apiCall(baseUrl, `/api/campaigns/${paidDeleteCamp.data.id}`, 'GET', undefined, adminToken);
+    const userCBalanceAfterDelete = await apiCall(
+      baseUrl,
+      `/api/user/balance/${userC.id}`,
+      'GET',
+      undefined,
+      userCToken
+    );
+
+    const deletedIds = new Set([
+      paidDeleteCamp.data.id,
+      closeCleanupCamp.data.id,
+      manualHttpsCamp.data.id,
+      reuseSponsorDataUrlCamp.data.id,
+    ]);
+    assert.equal(publicAfterDelete.data.some((c: any) => deletedIds.has(c.id)), false);
+    assert.equal(adminAfterDelete.data.some((c: any) => deletedIds.has(c.id)), false);
+    assert.equal(pendingCampAfterDelete.data.some((c: any) => deletedIds.has(c.id)), false);
+    assert.equal(userCTasksAfterDelete.data.some((t: any) => deletedIds.has(t.campaignId)), false);
+    assert.equal(detailGone.status, 404);
+    assert.equal(userCBalanceAfterDelete.data.available, userCBalanceBeforeDelete.data.available);
+    assert.equal(
+      await prisma.taskInstance.count({ where: { campaignId: { in: Array.from(deletedIds) } } }),
+      0
+    );
+    console.log('✅ DELETE-01: Close cleanup + permanent delete across Sponsor, Discover, Admin & My Quests verified.');
+
+    // MULTI-01: Multi-select categories & verification methods (creation, filtering, submission & cleanup)
+    const badCatRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'MultiBrand Protocol',
+        title: 'Invalid Category Reject Test',
+        category: 'COMMUNITY,BOGUS_CAT',
+        rewardPerAction: 0.5,
+        targetSlots: 5,
+      },
+      adminToken
+    );
+    assert.equal(badCatRes.status, 400);
+
+    const badProofMethodCreateRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'MultiBrand Protocol',
+        title: 'Invalid Proof Method Reject Test',
+        proofType: 'SCREENSHOT_UPLOAD,MAGIC_PROOF',
+        rewardPerAction: 0.5,
+        targetSlots: 5,
+      },
+      adminToken
+    );
+    assert.equal(badProofMethodCreateRes.status, 400);
+
+    const multiCamp = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'MultiBrand Protocol',
+        title: 'Multi-Category & Multi-Method Quest',
+        description: 'Supports Community + Social + Growth and Link + Screenshot + Feedback',
+        category: ['COMMUNITY', 'SOCIAL', 'GROWTH'],
+        proofType: ['LINK_SUBMISSION', 'SCREENSHOT_UPLOAD', 'TEXT_RESPONSE'],
+        externalUrl: 'https://discord.gg/multibrand',
+        rewardPerAction: 1.0,
+        targetSlots: 5,
+      },
+      adminToken
+    );
+    assert.equal(multiCamp.status, 201);
+    assert.equal(multiCamp.data.category, 'COMMUNITY,SOCIAL,GROWTH');
+    assert.equal(multiCamp.data.proofType, 'LINK_SUBMISSION,SCREENSHOT_UPLOAD,TEXT_RESPONSE');
+
+    const fundMultiCamp = await apiCall(
+      baseUrl,
+      `/api/campaigns/${multiCamp.data.id}/fund`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(fundMultiCamp.status, 200);
+
+    // Filter by single category or single proof method returns multi-select campaign
+    const filterBySocial = await apiCall(baseUrl, '/api/campaigns?category=SOCIAL', 'GET');
+    assert.ok(filterBySocial.data.some((c: any) => c.id === multiCamp.data.id));
+
+    const filterByScreenshot = await apiCall(baseUrl, '/api/campaigns?proofType=SCREENSHOT_UPLOAD', 'GET');
+    assert.ok(filterByScreenshot.data.some((c: any) => c.id === multiCamp.data.id));
+
+    // User E starts quest -> tries unenabled method (AUTOMATIC_MEMBERSHIP -> 400), then submits with TEXT_RESPONSE -> 200
+    const startE_multi = await apiCall(
+      baseUrl,
+      '/api/tasks/start',
+      'POST',
+      { campaignId: multiCamp.data.id, userId: userE.id },
+      userEToken
+    );
+    assert.equal(startE_multi.status, 201);
+
+    const disabledMethodRes = await apiCall(
+      baseUrl,
+      `/api/tasks/${startE_multi.data.taskInstance.id}/verify`,
+      'POST',
+      { proofType: 'AUTOMATIC_MEMBERSHIP' },
+      userEToken
+    );
+    assert.equal(disabledMethodRes.status, 400);
+
+    const enabledTextMethodRes = await apiCall(
+      baseUrl,
+      `/api/tasks/${startE_multi.data.taskInstance.id}/verify`,
+      'POST',
+      {
+        proofType: 'TEXT_RESPONSE',
+        payload: 'Joined Discord and posted intro message via multi-method selector.',
+      },
+      userEToken
+    );
+    assert.equal(enabledTextMethodRes.status, 200);
+    assert.equal(enabledTextMethodRes.data.status, 'PENDING');
+
+    const storedMultiProof = await prisma.proof.findUnique({
+      where: { taskInstanceId: startE_multi.data.taskInstance.id },
+    });
+    assert.equal(storedMultiProof?.proofType, 'TEXT_RESPONSE');
+
+    // Clean up multi-select campaign cleanly via DELETE before final audit
+    const delMultiRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${multiCamp.data.id}`,
+      'DELETE',
+      undefined,
+      adminToken
+    );
+    assert.equal(delMultiRes.status, 200);
+    assert.equal(delMultiRes.data.refundAmount, 5.0);
+    console.log('✅ MULTI-01: Multi-select categories & verification methods creation, filtering & submission verified.');
+
     const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
     assert.equal(finalAudit.data.totalReferralBonuses, 1.0);

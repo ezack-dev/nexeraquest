@@ -4,6 +4,7 @@ import { prisma } from '../prisma.js';
 import { VerificationService } from '../services/verificationService.js';
 import { TrustService } from '../services/trustService.js';
 import { requireAuth } from '../middleware/authMiddleware.js';
+import { parseProofTypes } from '../utils/campaignMeta.js';
 
 export const taskRouter = Router();
 
@@ -14,6 +15,7 @@ const startTaskBodySchema = z.object({
 
 const verifyTaskBodySchema = z.object({
   payload: z.string().optional(),
+  proofType: z.string().trim().max(64).optional(),
 });
 
 /**
@@ -142,7 +144,7 @@ taskRouter.post('/:id/verify', requireAuth, async (req: Request, res: Response):
       res.status(400).json({ error: 'Proof payload must be a string.' });
       return;
     }
-    const { payload } = parsedBody.data;
+    const { payload, proofType: requestedProofType } = parsedBody.data;
 
     const task = await prisma.taskInstance.findUnique({
       where: { id },
@@ -169,7 +171,18 @@ taskRouter.post('/:id/verify', requireAuth, async (req: Request, res: Response):
       return;
     }
 
-    if (task.campaign.proofType === 'AUTOMATIC_MEMBERSHIP') {
+    const allowedProofTypes = parseProofTypes(task.campaign.proofType);
+    const normalizedRequested = requestedProofType?.trim().toUpperCase();
+    const chosenProofType = normalizedRequested || allowedProofTypes[0];
+
+    if (!allowedProofTypes.includes(chosenProofType as any)) {
+      res.status(400).json({
+        error: `Verification method "${chosenProofType}" is not enabled for this quest.`,
+      });
+      return;
+    }
+
+    if (chosenProofType === 'AUTOMATIC_MEMBERSHIP') {
       const result = await VerificationService.verifyAutomaticTask(
         task.id,
         task.userId,
@@ -186,7 +199,7 @@ taskRouter.post('/:id/verify', requireAuth, async (req: Request, res: Response):
         task.id,
         task.userId,
         task.campaignId,
-        task.campaign.proofType,
+        chosenProofType,
         payload
       );
       res.json(result);
@@ -210,7 +223,10 @@ taskRouter.get('/user/:userId', requireAuth, async (req: Request, res: Response)
     }
 
     const tasks = await prisma.taskInstance.findMany({
-      where: { userId },
+      where: {
+        userId,
+        status: { not: 'ABANDONED' },
+      },
       include: {
         campaign: {
           include: {

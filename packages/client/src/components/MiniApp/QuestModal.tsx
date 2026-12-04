@@ -6,6 +6,7 @@ import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
 import { CampaignBanner } from '../common/CampaignBanner.js';
 import { compressScreenshotFile } from '../../utils/imageCompression.js';
 import { isXQuestCampaign } from '../../utils/xValidation.js';
+import { parseProofTypes, PROOF_TYPE_OPTIONS } from '../../utils/campaignMeta.js';
 import {
   X,
   ExternalLink,
@@ -33,6 +34,8 @@ export const QuestModal: React.FC<QuestModalProps> = ({
   onComplete,
 }) => {
   const { user, refreshUser, setShowLoginModal } = useAuth();
+  const allowedProofTypes = parseProofTypes(campaign.proofType);
+  const [selectedProofType, setSelectedProofType] = useState<string>(allowedProofTypes[0]);
   const [taskInstance, setTaskInstance] = useState<TaskInstance | null>(existingTask || null);
   const [loading, setLoading] = useState<boolean>(false);
   const [proofPayload, setProofPayload] = useState<string>('');
@@ -45,6 +48,12 @@ export const QuestModal: React.FC<QuestModalProps> = ({
   const [initialCompleted] = useState<number>(
     Math.max(campaign.completedSlots, campaign.reservedSlots ?? campaign.completedSlots)
   );
+
+  useEffect(() => {
+    setSelectedProofType(parseProofTypes(campaign.proofType)[0]);
+    setProofPayload('');
+    setError(null);
+  }, [campaign.id, campaign.proofType]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -73,7 +82,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const res = await api.verifyTask(taskInstance.id, proofPayload);
+      const res = await api.verifyTask(taskInstance.id, proofPayload, selectedProofType);
       setSuccessResult(res.message);
       if (res.success || res.status === 'VERIFIED') {
         setClaimedLocally(true);
@@ -90,7 +99,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
     }
   };
 
-  const isXQuest = campaign.proofType === 'LINK_SUBMISSION' && isXQuestCampaign(campaign);
+  const isXQuest = selectedProofType === 'LINK_SUBMISSION' && isXQuestCampaign(campaign);
 
   const handleQuickBindX = async () => {
     if (!xHandleInput.trim()) return;
@@ -302,7 +311,39 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                     <span>Complete the steps above, then submit verification below.</span>
                   </div>
 
-                  {campaign.proofType === 'SCREENSHOT_UPLOAD' ? (
+                  {allowedProofTypes.length > 1 && (
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-medium text-slate-300">
+                        Choose Verification Method
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {allowedProofTypes.map((method) => {
+                          const meta = PROOF_TYPE_OPTIONS.find((o) => o.id === method);
+                          const active = selectedProofType === method;
+                          return (
+                            <button
+                              key={method}
+                              type="button"
+                              onClick={() => {
+                                setSelectedProofType(method);
+                                setProofPayload('');
+                                setError(null);
+                              }}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                                active
+                                  ? 'bg-[#38BDF8]/15 border-[#38BDF8]/45 text-white font-semibold'
+                                  : 'bg-[#07090F] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {meta?.label || method}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedProofType === 'SCREENSHOT_UPLOAD' ? (
                     <div className="space-y-2.5">
                       <span className="block text-xs font-medium text-slate-300">
                         Upload Screenshot Proof (PNG, JPEG, or WebP)
@@ -352,7 +393,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                         </label>
                       )}
                     </div>
-                  ) : campaign.proofType !== 'AUTOMATIC_MEMBERSHIP' ? (
+                  ) : selectedProofType !== 'AUTOMATIC_MEMBERSHIP' ? (
                       <div className="space-y-2.5">
                         {isXQuest && (
                           <div className="p-3 nq-inset rounded-xl space-y-2">
@@ -396,7 +437,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                             htmlFor="proof-payload-input"
                             className="block text-xs font-medium text-slate-300 mb-1.5"
                           >
-                            {campaign.proofType === 'LINK_SUBMISSION'
+                            {selectedProofType === 'LINK_SUBMISSION'
                               ? isXQuest
                                 ? 'Your X Post or Profile URL'
                                 : 'Your Proof URL'
@@ -408,7 +449,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                             value={proofPayload}
                             onChange={(e) => setProofPayload(e.target.value)}
                             placeholder={
-                              campaign.proofType === 'LINK_SUBMISSION'
+                              selectedProofType === 'LINK_SUBMISSION'
                                 ? user.xHandle && isXQuest
                                   ? `https://x.com/${user.xHandle}/status/...`
                                   : 'https://x.com/your_handle/status/...'
@@ -432,7 +473,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                         onClick={handleVerify}
                         disabled={
                           loading ||
-                          (campaign.proofType === 'SCREENSHOT_UPLOAD' && !proofPayload.startsWith('data:image/'))
+                          (selectedProofType === 'SCREENSHOT_UPLOAD' && !proofPayload.startsWith('data:image/'))
                         }
                         className="w-full py-3 px-4 nq-btn-mint disabled:opacity-50 font-semibold rounded-xl text-sm flex items-center justify-center gap-2 min-h-[46px]"
                       >
@@ -442,7 +483,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
                           <>
                             <ShieldCheck className="w-4 h-4" />
                             <span>
-                              {campaign.proofType === 'AUTOMATIC_MEMBERSHIP'
+                              {selectedProofType === 'AUTOMATIC_MEMBERSHIP'
                                 ? 'Check & Verify'
                                 : 'Submit Proof'}
                             </span>
