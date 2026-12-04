@@ -3,6 +3,7 @@ import { Campaign, Project } from '../../types.js';
 import { api } from '../../api.js';
 import { CreateCampaignModal } from './CreateCampaignModal.js';
 import { ExportModal } from './ExportModal.js';
+import { CampaignBanner } from '../common/CampaignBanner.js';
 import {
   Plus,
   PlusCircle,
@@ -15,6 +16,7 @@ import {
   AlertCircle,
   Pause,
   Play,
+  Sparkles,
 } from 'lucide-react';
 
 export const ProjectPortalView: React.FC = () => {
@@ -22,12 +24,8 @@ export const ProjectPortalView: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'PAUSED' | 'CLOSED'>('ALL');
+  const [sponsorFilter, setSponsorFilter] = useState<string>('ALL');
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
-  const [showSponsorModal, setShowSponsorModal] = useState<boolean>(false);
-  const [sponsorName, setSponsorName] = useState<string>('');
-  const [sponsorTelegram, setSponsorTelegram] = useState<string>('');
-  const [sponsorWebsite, setSponsorWebsite] = useState<string>('');
-  const [creatingSponsor, setCreatingSponsor] = useState<boolean>(false);
   const [exportCampaign, setExportCampaign] = useState<Campaign | null>(null);
   const [confirmCloseTarget, setConfirmCloseTarget] = useState<Campaign | null>(null);
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -36,10 +34,6 @@ export const ProjectPortalView: React.FC = () => {
   const [topUpSlotsInput, setTopUpSlotsInput] = useState<string>('25');
   const [toppingUp, setToppingUp] = useState<boolean>(false);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [selectedProject, setSelectedProject] = useState<{ id: string; name: string }>({
-    id: '',
-    name: 'All Projects',
-  });
 
   const fetchCampaigns = async () => {
     try {
@@ -50,13 +44,6 @@ export const ProjectPortalView: React.FC = () => {
       ]);
       setCampaigns(data);
       setProjects(projList);
-
-      if (projList.length > 0 && !selectedProject.id) {
-        setSelectedProject({
-          id: projList[0].id,
-          name: projList[0].name,
-        });
-      }
     } catch (err) {
       console.error('Failed to load project campaigns:', err);
     } finally {
@@ -119,115 +106,72 @@ export const ProjectPortalView: React.FC = () => {
     }
   };
 
-  const handleCreateSponsor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!sponsorName.trim()) return;
-    try {
-      setCreatingSponsor(true);
-      const created = await api.createProject({
-        name: sponsorName.trim(),
-        telegramChannel: sponsorTelegram.trim() || undefined,
-        website: sponsorWebsite.trim() || undefined,
-      });
-      setSelectedProject({ id: created.id, name: created.name });
-      setSponsorName('');
-      setSponsorTelegram('');
-      setSponsorWebsite('');
-      setShowSponsorModal(false);
-      setBanner({ type: 'success', text: `Sponsor "${created.name}" created. You can now launch campaigns.` });
-      await fetchCampaigns();
-    } catch (err: any) {
-      setBanner({ type: 'error', text: err.message || 'Failed to create sponsor' });
-    } finally {
-      setCreatingSponsor(false);
-    }
-  };
-
-  const projectCampaigns = campaigns.filter(
-    (c) => !selectedProject.id || c.projectId === selectedProject.id
+  const scopedCampaigns = campaigns.filter(
+    (c) => sponsorFilter === 'ALL' || c.projectId === sponsorFilter
   );
 
-  const visibleCampaigns = projectCampaigns.filter((c) => {
+  const visibleCampaigns = scopedCampaigns.filter((c) => {
     if (statusFilter === 'ALL') return true;
     return c.status === statusFilter;
   });
 
-  const totalCompletedActions = projectCampaigns.reduce((sum, c) => sum + c.completedSlots, 0);
-  const totalTargetSlots = projectCampaigns.reduce((sum, c) => sum + c.targetSlots, 0);
-  const totalBudgetSpent = projectCampaigns.reduce(
+  const totalCompletedActions = scopedCampaigns.reduce((sum, c) => sum + c.completedSlots, 0);
+  const totalTargetSlots = scopedCampaigns.reduce((sum, c) => sum + c.targetSlots, 0);
+  const totalBudgetSpent = scopedCampaigns.reduce(
     (sum, c) => sum + c.completedSlots * c.rewardPerAction,
     0
   );
-  const activeEscrowLocked = projectCampaigns
+  const activeEscrowLocked = scopedCampaigns
     .filter((c) => c.status !== 'CLOSED' && c.status !== 'REJECTED')
     .reduce((sum, c) => sum + Math.max(0, (c.targetSlots - c.completedSlots) * c.rewardPerAction), 0);
 
-  const sponsorInitials = (selectedProject.name || 'SP')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() || '')
-    .join('');
+  const selectedSponsorName =
+    sponsorFilter === 'ALL'
+      ? ''
+      : projects.find((p) => p.id === sponsorFilter)?.name || '';
 
   return (
     <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-6 sm:py-8 space-y-6">
-      {/* Header */}
-      <div className="nq-card flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-5 sm:p-6">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#2D8CFF]/20 to-[#20E3B2]/15 text-[#38BDF8] border border-[#38BDF8]/30 flex items-center justify-center font-display font-bold text-sm shrink-0 shadow-[0_0_20px_-6px_rgba(56,189,248,0.45)]">
-            {sponsorInitials}
-          </div>
-          <div className="min-w-0">
-            <h1 className="font-display text-lg sm:text-xl font-bold text-white tracking-[-0.02em]">
-              Sponsor Dashboard
-            </h1>
-            <p className="text-[13px] text-slate-400 mt-0.5">
-              Launch pre-funded campaigns, monitor completion, and export participants.
-            </p>
-          </div>
-        </div>
+      {/* Web3 Sponsor Studio Hero Banner */}
+      <div className="relative overflow-hidden rounded-2xl border border-[#38BDF8]/20 bg-gradient-to-br from-[#0A152C] via-[#0B172F] to-[#070B14] p-5 sm:p-6 shadow-[0_20px_50px_-24px_rgba(45,140,255,0.45)]">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-35"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(125,211,252,0.16) 1px, transparent 1px)',
+            backgroundSize: '18px 18px',
+          }}
+        />
+        <div className="pointer-events-none absolute -top-16 -right-12 w-56 h-56 rounded-full bg-[#2D8CFF]/22 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-20 -left-12 w-52 h-52 rounded-full bg-[#20E3B2]/16 blur-3xl" />
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-          {projects.length > 0 && (
-            <div>
-              <label htmlFor="project-selector" className="sr-only">
-                Select Project Sponsor
-              </label>
-              <select
-                id="project-selector"
-                name="selectedProject"
-                value={selectedProject.id}
-                onChange={(e) => {
-                  const chosen = projects.find((p) => p.id === e.target.value);
-                  if (chosen) setSelectedProject({ id: chosen.id, name: chosen.name });
-                }}
-                className="w-full sm:w-auto bg-[#07090F] border border-white/[0.1] rounded-xl px-3.5 py-2.5 text-[13px] font-medium text-slate-100 focus:outline-none focus:border-[#38BDF8] min-h-[42px] transition-colors"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#38BDF8]/12 border border-[#38BDF8]/30 text-[11px] font-semibold tracking-wide text-[#7DD3FC] uppercase">
+                <Sparkles className="w-3 h-3 text-[#38BDF8]" />
+                <span>Sponsor Studio · Escrow Live</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.1] text-[11px] font-mono text-slate-300 tabular-nums">
+                <span>{projects.length} Sponsors</span>
+                <span className="text-slate-500">·</span>
+                <span>{campaigns.length} Campaigns</span>
+              </span>
             </div>
-          )}
+
+            <div>
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-white tracking-[-0.02em]">
+                Sponsor Dashboard
+              </h1>
+              <p className="text-[13px] text-slate-300/85 mt-1 max-w-xl leading-relaxed">
+                Post custom quests with rich Web3 banners, fund verified reward pools in USDT, and export participant proofs.
+              </p>
+            </div>
+          </div>
+
           <button
             type="button"
-            onClick={() => setShowSponsorModal(true)}
-            className="nq-btn-secondary py-2.5 px-3.5 font-medium rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
-          >
-            <Plus className="w-4 h-4 text-[#38BDF8]" />
-            <span>Add Sponsor</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (projects.length === 0) {
-                setShowSponsorModal(true);
-              } else {
-                setShowCreateModal(true);
-              }
-            }}
-            className="nq-btn-primary py-2.5 px-4 font-semibold rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[42px]"
+            onClick={() => setShowCreateModal(true)}
+            className="nq-btn-primary py-2.5 px-5 font-semibold rounded-xl text-[13px] transition flex items-center justify-center gap-1.5 shrink-0 min-h-[44px] shadow-[0_0_24px_-6px_rgba(45,140,255,0.65)]"
           >
             <Plus className="w-4 h-4" />
             <span>New Campaign</span>
@@ -238,11 +182,10 @@ export const ProjectPortalView: React.FC = () => {
       {/* Inline Feedback Banner */}
       {banner && (
         <div
-          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-[13px] ${
-            banner.type === 'success'
+          className={`p-3.5 rounded-xl border flex items-center justify-between gap-3 text-[13px] ${banner.type === 'success'
               ? 'bg-[#34F5BE]/10 border-[#34F5BE]/25 text-[#34F5BE]'
               : 'bg-rose-500/10 border-rose-500/25 text-rose-300'
-          }`}
+            }`}
         >
           <span className="flex items-center gap-2">
             {banner.type === 'success' ? (
@@ -310,7 +253,7 @@ export const ProjectPortalView: React.FC = () => {
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
             <span className="font-display text-xl sm:text-2xl font-bold text-white font-mono tabular-nums">
-              {projectCampaigns.filter((c) => c.status === 'ACTIVE').length}
+              {scopedCampaigns.filter((c) => c.status === 'ACTIVE').length}
             </span>
             <span className="text-xs text-slate-500">active</span>
           </div>
@@ -319,51 +262,78 @@ export const ProjectPortalView: React.FC = () => {
 
       {/* Campaigns List */}
       <div className="nq-card overflow-hidden">
-        <div className="px-5 py-4 border-b border-white/[0.07] flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-sm sm:text-base font-bold text-white">Campaigns</h2>
-          <div className="flex items-center gap-1 p-1 nq-inset rounded-xl">
-            {(['ALL', 'ACTIVE', 'PAUSED', 'CLOSED'] as const).map((status) => (
-              <button
-                key={status}
-                type="button"
-                onClick={() => setStatusFilter(status)}
-                className={`px-3 py-1 rounded-lg text-xs font-medium transition ${
-                  statusFilter === status
-                    ? 'bg-gradient-to-r from-[#2D8CFF] to-[#38BDF8] text-[#05070C] font-semibold shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {status === 'ALL'
-                  ? 'All'
-                  : status === 'ACTIVE'
-                  ? 'Active'
-                  : status === 'PAUSED'
-                  ? 'Paused'
-                  : 'Closed'}
-              </button>
-            ))}
+        <div className="px-5 py-4 border-b border-white/[0.07] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-sm sm:text-base font-bold text-white">Campaigns</h2>
+            <div className="flex items-center gap-1 p-1 nq-inset rounded-xl">
+              {(['ALL', 'ACTIVE', 'PAUSED', 'CLOSED'] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setStatusFilter(status)}
+                  className={`px-3 py-1 rounded-lg text-xs font-medium transition ${statusFilter === status
+                      ? 'bg-gradient-to-r from-[#2D8CFF] to-[#38BDF8] text-[#05070C] font-semibold shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                >
+                  {status === 'ALL'
+                    ? 'All'
+                    : status === 'ACTIVE'
+                      ? 'Active'
+                      : status === 'PAUSED'
+                        ? 'Paused'
+                        : 'Closed'}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {projects.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => setSponsorFilter('ALL')}
+                className={`px-3 py-1 rounded-full text-[11px] font-medium border transition shrink-0 ${sponsorFilter === 'ALL'
+                    ? 'bg-white/[0.1] border-[#38BDF8]/40 text-white'
+                    : 'bg-white/[0.03] border-white/[0.07] text-slate-400 hover:text-slate-200'
+                  }`}
+              >
+                All Sponsors
+              </button>
+              {projects.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSponsorFilter(p.id)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-medium border transition shrink-0 ${sponsorFilter === p.id
+                      ? 'bg-white/[0.1] border-[#38BDF8]/40 text-white'
+                      : 'bg-white/[0.03] border-white/[0.07] text-slate-400 hover:text-slate-200'
+                    }`}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {loading ? (
           <div className="p-12 text-center text-[13px] text-slate-500">Loading campaigns...</div>
-        ) : projects.length === 0 ? (
+        ) : visibleCampaigns.length === 0 ? (
           <div className="p-12 text-center space-y-3">
             <p className="text-[13px] text-slate-400">
-              No sponsor profiles registered yet. Add your first sponsor or partner project to publish quests.
+              {campaigns.length === 0
+                ? 'No campaigns launched yet. Enter any sponsor brand and publish your first Web3 quest.'
+                : 'No campaigns match this filter.'}
             </p>
             <button
               type="button"
-              onClick={() => setShowSponsorModal(true)}
+              onClick={() => setShowCreateModal(true)}
               className="nq-btn-primary px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add First Sponsor</span>
+              <span>Launch New Campaign</span>
             </button>
-          </div>
-        ) : visibleCampaigns.length === 0 ? (
-          <div className="p-12 text-center text-[13px] text-slate-400">
-            No campaigns found in this view.
           </div>
         ) : (
           <>
@@ -373,30 +343,33 @@ export const ProjectPortalView: React.FC = () => {
                 const fillPct = Math.min(100, (camp.completedSlots / camp.targetSlots) * 100);
                 return (
                   <div key={camp.id} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                          <span className="text-[11px] text-slate-400 capitalize">
-                            {camp.category.toLowerCase()}
-                          </span>
-                          <span className="text-slate-600">·</span>
-                          <span
-                            className={`text-[11px] font-medium ${
-                              camp.status === 'ACTIVE'
-                                ? 'text-[#34F5BE]'
-                                : camp.status === 'CLOSED'
-                                ? 'text-slate-500'
-                                : 'text-amber-400'
+                    <CampaignBanner
+                      bannerUrl={camp.bannerUrl}
+                      category={camp.category}
+                      sponsorName={camp.project?.name || 'Sponsor'}
+                      title={camp.title}
+                      heightClass="h-24"
+                      topRight={
+                        <span className="nq-reward-pill text-[11px] font-mono font-semibold tabular-nums px-2.5 py-0.5 rounded-full">
+                          ${camp.rewardPerAction.toFixed(2)}
+                        </span>
+                      }
+                      bottomRight={
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold backdrop-blur-md border ${camp.status === 'ACTIVE'
+                              ? 'bg-[#34F5BE]/15 text-[#34F5BE] border-[#34F5BE]/30'
+                              : camp.status === 'CLOSED'
+                                ? 'bg-black/50 text-slate-300 border-white/[0.12]'
+                                : 'bg-amber-500/15 text-amber-300 border-amber-400/30'
                             }`}
-                          >
-                            {camp.status}
-                          </span>
-                        </div>
-                        <h3 className="font-display text-sm font-semibold text-white break-words">{camp.title}</h3>
-                      </div>
-                      <span className="nq-reward-pill text-xs font-mono font-semibold tabular-nums shrink-0 px-2.5 py-0.5 rounded-full">
-                        ${camp.rewardPerAction.toFixed(2)}
-                      </span>
+                        >
+                          {camp.status}
+                        </span>
+                      }
+                    />
+
+                    <div className="min-w-0">
+                      <h3 className="font-display text-sm font-semibold text-white break-words">{camp.title}</h3>
                     </div>
 
                     <div className="space-y-1.5">
@@ -491,7 +464,25 @@ export const ProjectPortalView: React.FC = () => {
 
                     return (
                       <tr key={camp.id} className="hover:bg-white/[0.025] transition-colors">
-                        <td className="p-4 font-display font-medium text-white max-w-xs truncate">{camp.title}</td>
+                        <td className="p-4 max-w-xs">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <CampaignBanner
+                              bannerUrl={camp.bannerUrl}
+                              category={camp.category}
+                              title={camp.title}
+                              showSponsorBadge={false}
+                              heightClass="h-10 w-16 shrink-0"
+                              roundedClass="rounded-lg"
+                              className="opacity-95"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-display font-medium text-white truncate">{camp.title}</div>
+                              <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                                {camp.project?.name || 'Sponsor'}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
                         <td className="p-4 text-xs text-slate-400 capitalize">
                           {camp.category.toLowerCase()}
                         </td>
@@ -517,13 +508,12 @@ export const ProjectPortalView: React.FC = () => {
                         </td>
                         <td className="p-4">
                           <span
-                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                              camp.status === 'ACTIVE'
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${camp.status === 'ACTIVE'
                                 ? 'bg-[#34F5BE]/10 text-[#34F5BE] border-[#34F5BE]/20'
                                 : camp.status === 'CLOSED'
-                                ? 'bg-white/[0.04] text-slate-400 border-white/[0.08]'
-                                : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-                            }`}
+                                  ? 'bg-white/[0.04] text-slate-400 border-white/[0.08]'
+                                  : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                              }`}
                           >
                             {camp.status}
                           </span>
@@ -636,90 +626,12 @@ export const ProjectPortalView: React.FC = () => {
         </div>
       )}
 
-      {showCreateModal && selectedProject.id && (
+      {showCreateModal && (
         <CreateCampaignModal
-          projectId={selectedProject.id}
-          projectName={selectedProject.name}
+          defaultSponsorName={selectedSponsorName}
           onClose={() => setShowCreateModal(false)}
           onCreated={() => fetchCampaigns()}
         />
-      )}
-
-      {showSponsorModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#06070B]/80 backdrop-blur-md"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowSponsorModal(false);
-          }}
-        >
-          <form
-            onSubmit={handleCreateSponsor}
-            className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
-          >
-            <div>
-              <h3 className="font-display text-base font-bold text-white">Add Sponsor / Project</h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Register a brand or partner project so admins can publish quests under it.
-              </p>
-            </div>
-            <div>
-              <label htmlFor="sponsor-name" className="block text-xs font-medium text-slate-300 mb-1.5">
-                Sponsor Name
-              </label>
-              <input
-                id="sponsor-name"
-                type="text"
-                required
-                placeholder="e.g. NexeraQuest or Partner DEX"
-                value={sponsorName}
-                onChange={(e) => setSponsorName(e.target.value)}
-                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
-              />
-            </div>
-            <div>
-              <label htmlFor="sponsor-telegram" className="block text-xs font-medium text-slate-300 mb-1.5">
-                Telegram Channel (Optional)
-              </label>
-              <input
-                id="sponsor-telegram"
-                type="text"
-                placeholder="https://t.me/your_channel"
-                value={sponsorTelegram}
-                onChange={(e) => setSponsorTelegram(e.target.value)}
-                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
-              />
-            </div>
-            <div>
-              <label htmlFor="sponsor-website" className="block text-xs font-medium text-slate-300 mb-1.5">
-                Website (Optional)
-              </label>
-              <input
-                id="sponsor-website"
-                type="url"
-                placeholder="https://example.com"
-                value={sponsorWebsite}
-                onChange={(e) => setSponsorWebsite(e.target.value)}
-                className="w-full bg-[#07090F] border border-white/[0.08] rounded-xl p-2.5 text-[13px] text-white placeholder-slate-600 focus:outline-none focus:border-[#38BDF8] transition-colors"
-              />
-            </div>
-            <div className="flex items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => setShowSponsorModal(false)}
-                className="nq-btn-secondary flex-1 py-2.5 rounded-xl text-xs font-medium min-h-[42px]"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={creatingSponsor}
-                className="nq-btn-primary flex-1 py-2.5 disabled:opacity-50 rounded-xl text-xs font-semibold min-h-[42px]"
-              >
-                {creatingSponsor ? 'Saving...' : 'Create Sponsor'}
-              </button>
-            </div>
-          </form>
-        </div>
       )}
 
       {topUpTarget && (

@@ -1330,6 +1330,110 @@ async function runTestPlan() {
     assert.match(canonicalDupFail.data.error, /Plagiarism\/Sybil attempt flagged/);
     console.log('✅ X-VERIFY: X URL canonicalization, handle binding/uniqueness, mismatch & canonical duplicate blocks verified.');
 
+    // SPONSOR-01: Manual sponsor auto-creation & bannerUrl validation/persistence
+    const badBannerJsRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'Bad Banner Brand',
+        title: 'Reject Unsafe JS Banner',
+        bannerUrl: 'javascript:alert(1)',
+        rewardPerAction: 0.5,
+        targetSlots: 10,
+      },
+      adminToken
+    );
+    assert.equal(badBannerJsRes.status, 400);
+
+    const badBannerHttpRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'Bad Banner Brand',
+        title: 'Reject Insecure HTTP Banner',
+        bannerUrl: 'http://insecure.example/banner.png',
+        rewardPerAction: 0.5,
+        targetSlots: 10,
+      },
+      adminToken
+    );
+    assert.equal(badBannerHttpRes.status, 400);
+
+    const missingSponsorRes = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        title: 'Missing Sponsor Should Reject',
+        rewardPerAction: 0.5,
+        targetSlots: 10,
+      },
+      adminToken
+    );
+    assert.equal(missingSponsorRes.status, 400);
+
+    const manualHttpsCamp = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: 'Manual Banner DEX',
+        sponsorTelegram: 'https://t.me/manual_banner_dex',
+        sponsorWebsite: 'https://manualdex.example',
+        title: 'Manual Sponsor HTTPS Banner Quest',
+        description: 'Manual sponsor test without pre-selected dropdown projectId',
+        category: 'COMMUNITY',
+        taskType: 'TELEGRAM_JOIN',
+        instructions: '1. Join channel\n2. Verify',
+        externalUrl: 'https://t.me/manual_banner_dex',
+        bannerUrl: 'https://cdn.example.com/banners/ton-quest.png',
+        rewardPerAction: 0.5,
+        targetSlots: 10,
+        proofType: 'AUTOMATIC_MEMBERSHIP',
+      },
+      adminToken
+    );
+    assert.equal(manualHttpsCamp.status, 201);
+    assert.equal(manualHttpsCamp.data.project.name, 'Manual Banner DEX');
+    assert.equal(manualHttpsCamp.data.bannerUrl, 'https://cdn.example.com/banners/ton-quest.png');
+
+    const fundManualRes = await apiCall(
+      baseUrl,
+      `/api/campaigns/${manualHttpsCamp.data.id}/fund`,
+      'POST',
+      {},
+      adminToken
+    );
+    assert.equal(fundManualRes.status, 200);
+
+    const publicFeedAfterManual = await apiCall(baseUrl, '/api/campaigns', 'GET');
+    assert.equal(publicFeedAfterManual.status, 200);
+    const listedManualCamp = publicFeedAfterManual.data.find((c: any) => c.id === manualHttpsCamp.data.id);
+    assert.ok(listedManualCamp);
+    assert.equal(listedManualCamp.bannerUrl, 'https://cdn.example.com/banners/ton-quest.png');
+    assert.equal(listedManualCamp.project.name, 'Manual Banner DEX');
+
+    // Case-insensitive match reuses same Project & persists base64 uploaded image banner
+    const reuseSponsorDataUrlCamp = await apiCall(
+      baseUrl,
+      '/api/campaigns',
+      'POST',
+      {
+        sponsorName: '  manual banner dex  ',
+        title: 'Uploaded Banner DataURL Quest',
+        bannerUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        rewardPerAction: 0.5,
+        targetSlots: 5,
+      },
+      adminToken
+    );
+    assert.equal(reuseSponsorDataUrlCamp.status, 201);
+    assert.equal(reuseSponsorDataUrlCamp.data.projectId, manualHttpsCamp.data.projectId);
+    assert.equal(reuseSponsorDataUrlCamp.data.bannerUrl, 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+    console.log('✅ SPONSOR-01: Manual sponsor auto-creation, case-insensitive reuse & bannerUrl sanitization verified.');
+
     const finalAudit = await apiCall(baseUrl, '/api/admin/ledger/audit', 'GET', undefined, adminToken);
     assert.equal(finalAudit.status, 200);
     assert.equal(finalAudit.data.totalReferralBonuses, 1.0);

@@ -55,6 +55,7 @@ model Campaign {
   taskType        String         // TELEGRAM_JOIN, TWITTER_FOLLOW, REFERRAL, CONTENT_SUBMIT, FEEDBACK
   instructions    String
   externalUrl     String?
+  bannerUrl       String?
   rewardPerAction Float
   targetSlots     Int
   completedSlots  Int            @default(0)

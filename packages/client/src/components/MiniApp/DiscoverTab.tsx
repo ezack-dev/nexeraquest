@@ -3,6 +3,7 @@ import { Campaign, TaskInstance } from '../../types.js';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { QuestModal } from './QuestModal.js';
+import { CampaignBanner } from '../common/CampaignBanner.js';
 import {
   Search,
   CheckCircle2,
@@ -15,26 +16,8 @@ import {
   FlaskConical,
   Palette,
   Coins,
+  Sparkles,
 } from 'lucide-react';
-
-function getSponsorStyle(name?: string) {
-  const label = name || 'Sponsor';
-  const initials = label
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() || '')
-    .join('');
-
-  const styles = [
-    'bg-sky-500/15 text-sky-300 border-sky-400/25',
-    'bg-teal-500/15 text-teal-300 border-teal-400/25',
-    'bg-indigo-500/15 text-indigo-300 border-indigo-400/25',
-    'bg-amber-500/15 text-amber-300 border-amber-400/25',
-  ];
-  let hash = 0;
-  for (let i = 0; i < label.length; i++) hash = (hash + label.charCodeAt(i)) % styles.length;
-  return { initials: initials || 'NQ', badgeClass: styles[hash] };
-}
 
 function getCategoryIcon(category: string) {
   switch (category) {
@@ -143,27 +126,43 @@ export const DiscoverTab: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Protocol Quest Board Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-display font-bold text-white tracking-[-0.03em]">
-            Quest Board
-          </h1>
-          <p className="text-[13px] text-slate-400 mt-0.5">
-            Complete verified protocol tasks to earn escrow-backed USDT
-          </p>
-        </div>
+      {/* Protocol Quest Board Web3 Hero Banner */}
+      <div className="relative overflow-hidden rounded-2xl border border-[#38BDF8]/20 bg-gradient-to-br from-[#0A162E] via-[#0B172F] to-[#060A13] p-4 sm:p-5 shadow-[0_20px_50px_-24px_rgba(45,140,255,0.4)]">
+        <div
+          className="pointer-events-none absolute inset-0 opacity-35"
+          style={{
+            backgroundImage: 'radial-gradient(rgba(125,211,252,0.16) 1px, transparent 1px)',
+            backgroundSize: '18px 18px',
+          }}
+        />
+        <div className="pointer-events-none absolute -top-14 -right-10 w-48 h-48 rounded-full bg-[#2D8CFF]/22 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-16 -left-10 w-44 h-44 rounded-full bg-[#20E3B2]/18 blur-3xl" />
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl nq-card text-xs font-medium text-slate-200 tabular-nums">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#20E3B2]" />
-            <span className="font-mono">{campaigns.length}</span>
-            <span className="text-slate-400">Live</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl nq-reward-pill text-xs font-mono font-semibold tabular-nums">
-            <Coins className="w-3.5 h-3.5 text-[#20E3B2]" />
-            <span>${remainingPoolTotal.toFixed(0)} Pool</span>
-          </span>
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#20E3B2]/12 border border-[#20E3B2]/25 text-[10px] font-semibold tracking-wider text-[#5EEAD4] uppercase">
+              <Sparkles className="w-3 h-3 text-[#20E3B2]" />
+              <span>Escrow-Backed Web3 Bounties</span>
+            </span>
+            <h1 className="text-xl sm:text-2xl font-display font-bold text-white tracking-[-0.03em]">
+              Quest Board
+            </h1>
+            <p className="text-[13px] text-slate-300/85">
+              Complete verified protocol tasks to earn instant escrow-backed USDT
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#060A14]/75 backdrop-blur-md border border-white/[0.1] text-xs font-medium text-slate-200 tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#20E3B2]" />
+              <span className="font-mono">{campaigns.length}</span>
+              <span className="text-slate-400">Live</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl nq-reward-pill text-xs font-mono font-semibold tabular-nums">
+              <Coins className="w-3.5 h-3.5 text-[#20E3B2]" />
+              <span>${remainingPoolTotal.toFixed(0)} Pool</span>
+            </span>
+          </div>
         </div>
       </div>
 
@@ -221,11 +220,10 @@ export const DiscoverTab: React.FC = () => {
                 key={c.id}
                 type="button"
                 onClick={() => setSelectedCategory(c.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all border ${
-                  active
+                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all border ${active
                     ? 'bg-[#2D8CFF]/15 text-white border-[#2D8CFF]/40 shadow-[inset_0_1px_0_rgba(125,194,255,0.2)] font-semibold'
                     : 'bg-[#0E1118]/90 text-slate-400 border-white/[0.07] hover:text-slate-200 hover:border-white/[0.15]'
-                }`}
+                  }`}
               >
                 {c.label}
               </button>
@@ -241,11 +239,10 @@ export const DiscoverTab: React.FC = () => {
                 key={m.id}
                 type="button"
                 onClick={() => setSelectedProofType(m.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all border ${
-                  active
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all border ${active
                     ? 'bg-[#20E3B2]/15 text-[#34F5BE] border-[#20E3B2]/35'
                     : 'bg-transparent text-slate-500 border-white/[0.06] hover:text-slate-300'
-                }`}
+                  }`}
               >
                 {m.label}
               </button>
@@ -284,7 +281,6 @@ export const DiscoverTab: React.FC = () => {
             const usedSlots = Math.max(camp.completedSlots, camp.reservedSlots ?? camp.completedSlots);
             const fillPct = Math.min(100, (usedSlots / camp.targetSlots) * 100);
             const slotsLeft = Math.max(0, camp.targetSlots - usedSlots);
-            const sponsor = getSponsorStyle(camp.project?.name);
             const CategoryIcon = getCategoryIcon(camp.category);
             const existingTask = userTaskByCampaign.get(camp.id);
 
@@ -293,85 +289,82 @@ export const DiscoverTab: React.FC = () => {
                 type="button"
                 key={camp.id}
                 onClick={() => setSelectedCampaign(camp)}
-                className="w-full text-left group p-4 sm:p-5 nq-card-interactive rounded-2xl cursor-pointer flex flex-col justify-between"
+                className="w-full text-left group overflow-hidden nq-card-interactive rounded-2xl cursor-pointer flex flex-col"
               >
-                <div>
-                  {/* Top Meta Row + Reward Pill */}
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div
-                        className={`w-7 h-7 rounded-lg border text-[10px] font-display font-bold flex items-center justify-center shrink-0 ${sponsor.badgeClass}`}
-                      >
-                        {sponsor.initials}
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-xs font-medium text-slate-200 truncate block">
-                          {camp.project?.name || 'Verified Sponsor'}
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
-                          <CategoryIcon className="w-3 h-3 text-[#38BDF8]" />
-                          <span className="capitalize">{camp.category.toLowerCase()}</span>
-                          <span className="text-slate-600">·</span>
-                          <span>{getProofBadgeLabel(camp.proofType)}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                    <span className="px-2.5 py-1 rounded-xl nq-reward-pill font-mono font-semibold text-xs tabular-nums whitespace-nowrap shrink-0">
+                <CampaignBanner
+                  bannerUrl={camp.bannerUrl}
+                  category={camp.category}
+                  sponsorName={camp.project?.name || 'Verified Sponsor'}
+                  title={camp.title}
+                  heightClass="h-28"
+                  roundedClass="rounded-none"
+                  className="border-x-0 border-t-0 border-b border-white/[0.08]"
+                  topRight={
+                    <span className="px-2.5 py-1 rounded-xl nq-reward-pill font-mono font-semibold text-xs tabular-nums whitespace-nowrap">
                       +{camp.rewardPerAction.toFixed(2)} USDT
                     </span>
+                  }
+                  bottomLeft={
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-200/95">
+                      <CategoryIcon className="w-3 h-3 text-[#38BDF8]" />
+                      <span>{getProofBadgeLabel(camp.proofType)}</span>
+                    </span>
+                  }
+                />
+
+                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                  <div>
+                    {/* Title & Description */}
+                    <h2 className="font-display text-[15px] font-semibold text-white tracking-[-0.02em] leading-snug break-words">
+                      {camp.title}
+                    </h2>
+                    <p className="text-[13px] text-slate-400 mt-1.5 line-clamp-2 leading-relaxed">
+                      {camp.description}
+                    </p>
                   </div>
 
-                  {/* Title & Description */}
-                  <h2 className="font-display text-[15px] font-semibold text-white tracking-[-0.02em] leading-snug break-words">
-                    {camp.title}
-                  </h2>
-                  <p className="text-[13px] text-slate-400 mt-1.5 line-clamp-2 leading-relaxed">
-                    {camp.description}
-                  </p>
-                </div>
+                  <div className="mt-4 pt-3 border-t border-white/[0.06] space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {existingTask?.status === 'APPROVED' ? (
+                          <span className="inline-flex items-center gap-1.5 text-[#34F5BE] font-medium">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Completed</span>
+                          </span>
+                        ) : existingTask?.status === 'SUBMITTED' ? (
+                          <span className="inline-flex items-center gap-1.5 text-[#38BDF8] font-medium">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>Pending Review</span>
+                          </span>
+                        ) : existingTask?.status === 'STARTED' ? (
+                          <span className="inline-flex items-center gap-1.5 text-amber-400 font-medium">
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                            <span>In Progress</span>
+                          </span>
+                        ) : slotsLeft === 0 && (camp.pendingReviewSlots || 0) > 0 ? (
+                          <span className="text-slate-400 font-mono text-[11px] tabular-nums">
+                            0 / {camp.targetSlots} left · {camp.pendingReviewSlots} in review
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 font-mono text-[11px] tabular-nums">
+                            {slotsLeft} / {camp.targetSlots} spots left
+                          </span>
+                        )}
+                      </div>
 
-                <div className="mt-4 pt-3 border-t border-white/[0.06] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {existingTask?.status === 'APPROVED' ? (
-                        <span className="inline-flex items-center gap-1.5 text-[#34F5BE] font-medium">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                          <span>Completed</span>
-                        </span>
-                      ) : existingTask?.status === 'SUBMITTED' ? (
-                        <span className="inline-flex items-center gap-1.5 text-[#38BDF8] font-medium">
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span>Pending Review</span>
-                        </span>
-                      ) : existingTask?.status === 'STARTED' ? (
-                        <span className="inline-flex items-center gap-1.5 text-amber-400 font-medium">
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span>In Progress</span>
-                        </span>
-                      ) : slotsLeft === 0 && (camp.pendingReviewSlots || 0) > 0 ? (
-                        <span className="text-slate-400 font-mono text-[11px] tabular-nums">
-                          0 / {camp.targetSlots} left · {camp.pendingReviewSlots} in review
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 font-mono text-[11px] tabular-nums">
-                          {slotsLeft} / {camp.targetSlots} spots left
-                        </span>
-                      )}
+                      <span className="inline-flex items-center gap-0.5 text-slate-400 group-hover:text-[#38BDF8] font-medium shrink-0 transition">
+                        <span>{existingTask?.status === 'APPROVED' ? 'Receipt' : 'Open'}</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
                     </div>
 
-                    <span className="inline-flex items-center gap-0.5 text-slate-400 group-hover:text-[#38BDF8] font-medium shrink-0 transition">
-                      <span>{existingTask?.status === 'APPROVED' ? 'Receipt' : 'Open'}</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
-                  </div>
-
-                  {/* Subtle Azure-Mint Completion Track */}
-                  <div className="w-full bg-white/[0.05] h-1 rounded-full overflow-hidden">
-                    <div
-                      className="bg-gradient-to-r from-[#2D8CFF] to-[#20E3B2] h-full rounded-full transition-all"
-                      style={{ width: `${fillPct}%` }}
-                    />
+                    {/* Subtle Azure-Mint Completion Track */}
+                    <div className="w-full bg-white/[0.05] h-1 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-[#2D8CFF] to-[#20E3B2] h-full rounded-full transition-all"
+                        style={{ width: `${fillPct}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
               </button>

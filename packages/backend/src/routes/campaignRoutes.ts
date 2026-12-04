@@ -8,18 +8,55 @@ import { optionalAuth, requireAdmin } from '../middleware/authMiddleware.js';
 
 export const campaignRouter = Router();
 
-const createCampaignSchema = z.object({
-  projectId: z.string().trim().min(1, 'Missing required campaign parameters'),
-  title: z.string().trim().min(1, 'Missing required campaign parameters').max(160),
-  description: z.string().trim().max(2000).optional(),
-  category: z.string().trim().max(64).optional(),
-  taskType: z.string().trim().max(64).optional(),
-  instructions: z.string().trim().max(2000).optional(),
-  externalUrl: z.string().trim().max(512).nullable().optional(),
-  rewardPerAction: z.coerce.number().finite().positive('Reward per completion must be positive'),
-  targetSlots: z.coerce.number().finite().int('Target slots must be an integer').positive('Target slots must be positive'),
-  proofType: z.string().trim().max(64).optional(),
-});
+function isSafeBannerUrl(value: string): boolean {
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(value)) {
+    return value.length <= 1_500_000;
+  }
+  if (value.length > 2048) return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+const normalizedBannerUrlSchema = z.preprocess(
+  (val) => {
+    if (typeof val !== 'string') return val;
+    const trimmed = val.trim();
+    return trimmed === '' ? null : trimmed;
+  },
+  z
+    .string()
+    .refine(isSafeBannerUrl, {
+      message: 'Banner must be an https:// image URL or an uploaded PNG/JPEG/WebP image under 1.5MB',
+    })
+    .nullable()
+    .optional()
+);
+
+const createCampaignSchema = z
+  .object({
+    projectId: z.string().trim().min(1).optional(),
+    sponsorName: z.string().trim().min(1, 'Sponsor / project name is required').max(100).optional(),
+    sponsorTelegram: z.string().trim().max(256).nullable().optional(),
+    sponsorWebsite: z.string().trim().max(512).nullable().optional(),
+    title: z.string().trim().min(1, 'Missing required campaign parameters').max(160),
+    description: z.string().trim().max(2000).optional(),
+    category: z.string().trim().max(64).optional(),
+    taskType: z.string().trim().max(64).optional(),
+    instructions: z.string().trim().max(2000).optional(),
+    externalUrl: z.string().trim().max(512).nullable().optional(),
+    bannerUrl: normalizedBannerUrlSchema,
+    rewardPerAction: z.coerce.number().finite().positive('Reward per completion must be positive'),
+    targetSlots: z.coerce.number().finite().int('Target slots must be an integer').positive('Target slots must be positive'),
+    proofType: z.string().trim().max(64).optional(),
+  })
+  .refine(
+    (data) => Boolean((data.projectId && data.projectId.length > 0) || (data.sponsorName && data.sponsorName.length > 0)),
+    { message: 'Missing required campaign parameters: provide sponsorName or projectId' }
+  );
 
 const topUpCampaignSchema = z.object({
   additionalSlots: z.coerce
@@ -100,13 +137,13 @@ campaignRouter.get('/', optionalAuth, async (req: Request, res: Response): Promi
     const pendingGroups =
       campaignIds.length > 0
         ? await prisma.taskInstance.groupBy({
-            by: ['campaignId'],
-            where: {
-              campaignId: { in: campaignIds },
-              status: 'SUBMITTED',
-            },
-            _count: { _all: true },
-          })
+          by: ['campaignId'],
+          where: {
+            campaignId: { in: campaignIds },
+            status: 'SUBMITTED',
+          },
+          _count: { _all: true },
+        })
         : [];
 
     const pendingCountMap = new Map<string, number>();
@@ -230,22 +267,20 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
 
     const {
       projectId,
+      sponsorName,
+      sponsorTelegram,
+      sponsorWebsite,
       title,
       description,
       category,
       taskType,
       instructions,
       externalUrl,
+      bannerUrl,
       rewardPerAction,
       targetSlots,
       proofType,
     } = parsedBody.data;
-
-    const project = await prisma.project.findUnique({ where: { id: projectId } });
-    if (!project) {
-      res.status(404).json({ error: 'Sponsor project not found' });
-      return;
-    }
 
     const reward = Number(rewardPerAction.toFixed(2));
     const slots = targetSlots;
@@ -253,26 +288,104 @@ campaignRouter.post('/', requireAdmin, async (req: Request, res: Response): Prom
     const platformFee = Number((rewardPool * 0.20).toFixed(2)); // Canonical 20% platform fee
     const totalCost = Number((rewardPool + platformFee).toFixed(2));
 
-    const campaign = await prisma.campaign.create({
-      data: {
-        projectId,
-        title,
-        description: description || '',
-        category: category || 'COMMUNITY',
-        taskType: taskType || 'TELEGRAM_JOIN',
-        instructions: instructions || '',
-        externalUrl: externalUrl || null,
-        rewardPerAction: reward,
-        targetSlots: slots,
-        rewardPool,
-        platformFee,
-        totalCost,
-        proofType: proofType || 'AUTOMATIC_MEMBERSHIP',
-        status: 'PENDING_REVIEW', // Created, awaiting escrow funding & admin approval
+    const txResult = await prisma.$transaction(async (tx) => {
+      let resolvedProjectId = '';
+      let resolvedSponsorName = '';
+      let sponsorAutoCreated = false;
+
+      if (projectId) {
+        const project = await tx.project.findUnique({ where: { id: projectId } });
+        if (!project) {
+          return { notFound: true as const };
+        }
+        resolvedProjectId = project.id;
+        resolvedSponsorName = project.name;
+      } else {
+        const normalizedName = sponsorName!.trim();
+        const existingProjects = await tx.project.findMany({
+          select: { id: true, name: true },
+        });
+        const matched = existingProjects.find(
+          (p) => p.name.trim().toLowerCase() === normalizedName.toLowerCase()
+        );
+
+        if (matched) {
+          resolvedProjectId = matched.id;
+          resolvedSponsorName = matched.name;
+        } else {
+          const createdProject = await tx.project.create({
+            data: {
+              name: normalizedName,
+              telegramChannel: sponsorTelegram?.trim() || null,
+              website: sponsorWebsite?.trim() || null,
+              status: 'APPROVED',
+            },
+          });
+          resolvedProjectId = createdProject.id;
+          resolvedSponsorName = createdProject.name;
+          sponsorAutoCreated = true;
+        }
+      }
+
+      const campaign = await tx.campaign.create({
+        data: {
+          projectId: resolvedProjectId,
+          title,
+          description: description || '',
+          category: category || 'COMMUNITY',
+          taskType: taskType || 'TELEGRAM_JOIN',
+          instructions: instructions || '',
+          externalUrl: externalUrl || null,
+          bannerUrl: bannerUrl ?? null,
+          rewardPerAction: reward,
+          targetSlots: slots,
+          rewardPool,
+          platformFee,
+          totalCost,
+          proofType: proofType || 'AUTOMATIC_MEMBERSHIP',
+          status: 'PENDING_REVIEW', // Created, awaiting escrow funding & admin approval
+        },
+        include: {
+          project: {
+            select: {
+              id: true,
+              name: true,
+              website: true,
+              telegramChannel: true,
+              twitterHandle: true,
+            },
+          },
+        },
+      });
+
+      return {
+        notFound: false as const,
+        campaign,
+        sponsorAutoCreated,
+        resolvedSponsorName,
+      };
+    });
+
+    if (txResult.notFound) {
+      res.status(404).json({ error: 'Sponsor project not found' });
+      return;
+    }
+
+    await recordAuditEvent({
+      actorId: req.auth?.telegramId || 'ADMIN',
+      actorRole: 'SUPER_ADMIN',
+      action: 'CAMPAIGN_CREATED',
+      targetType: 'CAMPAIGN',
+      targetId: txResult.campaign.id,
+      details: {
+        projectId: txResult.campaign.projectId,
+        sponsorName: txResult.resolvedSponsorName,
+        sponsorAutoCreated: txResult.sponsorAutoCreated,
+        hasBanner: Boolean(txResult.campaign.bannerUrl),
       },
     });
 
-    res.status(201).json(campaign);
+    res.status(201).json(txResult.campaign);
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Failed to create campaign';
     res.status(500).json({ error: message });

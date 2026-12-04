@@ -31,6 +31,7 @@ export interface Campaign {
   taskType: 'TELEGRAM_JOIN' | 'TWITTER_FOLLOW' | 'REFERRAL' | 'CONTENT_SUBMIT' | 'FEEDBACK';
   instructions: string;
   externalUrl?: string | null;
+  bannerUrl?: string | null;
   rewardPerAction: number;
   targetSlots: number;
   completedSlots: number;

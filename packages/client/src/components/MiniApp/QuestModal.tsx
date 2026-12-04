@@ -3,6 +3,7 @@ import { Campaign, TaskInstance } from '../../types.js';
 import { api } from '../../api.js';
 import { useAuth } from '../../context/AuthContext.js';
 import { ProofPayloadPreview } from '../ProofPayloadPreview.js';
+import { CampaignBanner } from '../common/CampaignBanner.js';
 import { compressScreenshotFile } from '../../utils/imageCompression.js';
 import { isXQuestCampaign } from '../../utils/xValidation.js';
 import {
@@ -145,6 +146,19 @@ export const QuestModal: React.FC<QuestModalProps> = ({
 
         {/* Content */}
         <div className="p-5 sm:p-6 overflow-y-auto space-y-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <CampaignBanner
+            bannerUrl={campaign.bannerUrl}
+            category={campaign.category}
+            sponsorName={campaign.project?.name || 'Verified Sponsor'}
+            title={campaign.title}
+            heightClass="h-32 sm:h-36"
+            topRight={
+              <span className="px-2.5 py-1 rounded-xl nq-reward-pill font-mono font-semibold text-xs tabular-nums">
+                +{campaign.rewardPerAction.toFixed(2)} USDT
+              </span>
+            }
+          />
+
           <div>
             <h2 className="text-lg font-display font-bold text-white tracking-[-0.02em] break-words">
               {campaign.title}
