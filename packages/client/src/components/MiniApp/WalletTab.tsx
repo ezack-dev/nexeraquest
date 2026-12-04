@@ -121,9 +121,9 @@ export const WalletTab: React.FC = () => {
         <p className="text-[13px] text-slate-400 mt-0.5">Liquid USDT rewards and non-custodial payouts</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
         {/* Left: Metallic Protocol Vault Card */}
-        <div className="lg:col-span-5 p-5 sm:p-6 nq-vault-card rounded-2xl space-y-5">
+        <div className="lg:col-span-5 p-5 sm:p-6 nq-vault-card rounded-2xl space-y-5 flex flex-col justify-between">
           <div className="flex items-center justify-between text-xs text-slate-300">
             <span className="flex items-center gap-1.5 font-medium">
               <Wallet className="w-4 h-4 text-[#38BDF8]" />
@@ -256,7 +256,7 @@ export const WalletTab: React.FC = () => {
             if (e.target === e.currentTarget) setShowWithdrawModal(false);
           }}
         >
-          <div className="relative w-full max-w-md nq-card border-t sm:border border-white/[0.12] rounded-t-2xl sm:rounded-2xl overflow-hidden p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <div className="relative w-full max-w-md nq-card border-t sm:border border-white/[0.12] rounded-t-2xl rounded-b-none sm:rounded-2xl overflow-hidden p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto pb-[max(1.5rem,env(safe-area-inset-bottom))]">
             <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#38BDF8]" />

@@ -71,7 +71,7 @@ export const TelegramLoginModal: React.FC<TelegramLoginModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-md nq-card border-t sm:border border-white/[0.12] rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="relative w-full max-w-md nq-card border-t sm:border border-white/[0.12] rounded-t-2xl rounded-b-none sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-3.5">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-[#38BDF8]" />

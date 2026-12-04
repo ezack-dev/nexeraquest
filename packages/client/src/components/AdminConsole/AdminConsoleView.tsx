@@ -241,9 +241,9 @@ export const AdminConsoleView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-12 space-y-5">
       {/* Header */}
-      <div className="nq-card flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6">
+      <div className="nq-card rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 sm:p-6">
         <div className="flex items-center gap-3.5 min-w-0">
           <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#2D8CFF]/20 to-[#34F5BE]/15 text-[#38BDF8] border border-[#38BDF8]/30 flex items-center justify-center shrink-0 shadow-[0_0_20px_-6px_rgba(56,189,248,0.45)]">
             <ShieldAlert className="w-5 h-5" />
@@ -296,9 +296,9 @@ export const AdminConsoleView: React.FC = () => {
 
       {/* Operations KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="nq-vault-card p-4 sm:p-5">
+        <div className="nq-vault-card p-4 sm:p-5 flex flex-col justify-between">
           <span className="text-xs text-slate-400 block">Escrow Status</span>
-          <div className="mt-1.5 flex items-center gap-1.5">
+          <div className="mt-2 flex items-center gap-1.5">
             <ShieldCheck
               className={`w-4 h-4 shrink-0 ${audit?.isBalanced ? 'text-[#34F5BE]' : 'text-rose-400'}`}
             />
@@ -309,38 +309,38 @@ export const AdminConsoleView: React.FC = () => {
               {audit?.isBalanced ? 'Balanced' : 'Mismatch'}
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+          <p className="text-[11px] text-slate-500 mt-1.5 font-mono tabular-nums">
             {audit?.totalEntriesCount ?? 0} ledger records
           </p>
         </div>
 
-        <div className="nq-card p-4 sm:p-5">
+        <div className="nq-card p-4 sm:p-5 flex flex-col justify-between">
           <span className="text-xs text-slate-400 block">Proof Reviews</span>
-          <p className="font-display text-xl sm:text-2xl font-bold text-amber-400 font-mono tabular-nums mt-1">
+          <p className="font-display text-xl sm:text-2xl font-bold text-amber-400 font-mono tabular-nums mt-1.5">
             {proofs.length}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Awaiting decision</p>
+          <p className="text-[11px] text-slate-500 mt-1.5">Awaiting decision</p>
         </div>
 
-        <div className="nq-card p-4 sm:p-5">
+        <div className="nq-card p-4 sm:p-5 flex flex-col justify-between">
           <span className="text-xs text-slate-400 block">Pending Payouts</span>
-          <p className="font-display text-xl sm:text-2xl font-bold text-[#38BDF8] font-mono tabular-nums mt-1">
+          <p className="font-display text-xl sm:text-2xl font-bold text-[#38BDF8] font-mono tabular-nums mt-1.5">
             {withdrawals.length}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Ready for release</p>
+          <p className="text-[11px] text-slate-500 mt-1.5">Ready for release</p>
         </div>
 
-        <div className="nq-card p-4 sm:p-5">
+        <div className="nq-card p-4 sm:p-5 flex flex-col justify-between">
           <span className="text-xs text-slate-400 block">Risk Flags</span>
-          <p className="font-display text-xl sm:text-2xl font-bold text-rose-400 font-mono tabular-nums mt-1">
+          <p className="font-display text-xl sm:text-2xl font-bold text-rose-400 font-mono tabular-nums mt-1.5">
             {fraudCases.filter((f) => f.status === 'OPEN').length}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">Open investigations</p>
+          <p className="text-[11px] text-slate-500 mt-1.5">Open investigations</p>
         </div>
       </div>
 
       {/* Queue Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.07] pb-3.5">
+      <div className="nq-inset p-1.5 rounded-2xl flex items-center gap-1 overflow-x-auto no-scrollbar sm:flex-wrap">
         {[
           { id: 'proofs', label: `Proof Reviews (${proofs.length})` },
           { id: 'withdrawals', label: `Payouts (${withdrawals.length})` },
@@ -356,9 +356,9 @@ export const AdminConsoleView: React.FC = () => {
             type="button"
             key={t.id}
             onClick={() => setActiveTab(t.id as any)}
-            className={`py-2 px-3.5 rounded-xl text-xs transition ${activeTab === t.id
+            className={`h-8 px-3.5 rounded-xl text-xs transition whitespace-nowrap shrink-0 inline-flex items-center ${activeTab === t.id
                 ? 'nq-btn-primary font-semibold'
-                : 'nq-inset text-slate-400 hover:text-white font-medium'
+                : 'text-slate-400 hover:text-white hover:bg-white/[0.04] font-medium'
               }`}
           >
             {t.label}
@@ -668,7 +668,7 @@ export const AdminConsoleView: React.FC = () => {
                   value={userSearch}
                   onChange={(e) => setUserSearch(e.target.value)}
                   placeholder="Handle, Telegram ID, ref code..."
-                  className="w-full pl-8 pr-3 py-1.5 bg-[#07090F] border border-white/[0.08] rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
+                  className="w-full h-[38px] pl-8 pr-3 bg-[#07090F] border border-white/[0.08] rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
                 />
               </div>
               <select
@@ -678,7 +678,7 @@ export const AdminConsoleView: React.FC = () => {
                   setUserStatusFilter(next);
                   loadData(userSearch, next);
                 }}
-                className="bg-[#07090F] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-[#38BDF8]"
+                className="h-[38px] bg-[#07090F] border border-white/[0.08] rounded-lg px-2.5 text-xs text-slate-200 focus:outline-none focus:border-[#38BDF8]"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="ACTIVE">Active</option>
@@ -687,7 +687,7 @@ export const AdminConsoleView: React.FC = () => {
               </select>
               <button
                 type="submit"
-                className="nq-btn-secondary px-3 py-1.5 rounded-lg text-xs font-medium"
+                className="nq-btn-secondary h-[38px] px-3 rounded-lg text-xs font-medium"
               >
                 Search
               </button>
@@ -1025,7 +1025,7 @@ export const AdminConsoleView: React.FC = () => {
       >
         <form
           onSubmit={submitRejectPrompt}
-          className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          className="nq-card w-full max-w-md rounded-t-2xl rounded-b-none sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
         >
           <h3 className="font-display text-base font-bold text-white">Reject {rejectPrompt.title}</h3>
           <div>
@@ -1080,7 +1080,7 @@ export const AdminConsoleView: React.FC = () => {
       >
         <form
           onSubmit={submitAuthorizePayout}
-          className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+          className="nq-card w-full max-w-md rounded-t-2xl rounded-b-none sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
         >
           <div>
             <h3 className="font-display text-base font-bold text-white">Authorize & Settle Payout</h3>

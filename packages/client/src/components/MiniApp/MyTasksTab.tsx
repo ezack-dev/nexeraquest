@@ -76,7 +76,7 @@ export const MyTasksTab: React.FC = () => {
 
       {/* Status Filter Pills */}
       {tasks.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter my quests by status">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5" role="group" aria-label="Filter my quests by status">
           {(
             [
               { id: 'ALL', label: 'All' },
@@ -92,7 +92,7 @@ export const MyTasksTab: React.FC = () => {
                 key={pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all border inline-flex items-center gap-1.5 ${
+                className={`h-8 px-3 rounded-xl text-xs font-medium transition-all border inline-flex items-center gap-1.5 shrink-0 ${
                   active
                     ? 'bg-[#2D8CFF]/15 text-white border-[#2D8CFF]/40 font-semibold'
                     : 'bg-[#0E1118]/90 text-slate-400 border-white/[0.07] hover:text-slate-200'
@@ -125,7 +125,7 @@ export const MyTasksTab: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {visibleTasks.map((task) => {
             const isApproved = task.status === 'APPROVED';
             const isSubmitted = task.status === 'SUBMITTED';
@@ -135,7 +135,7 @@ export const MyTasksTab: React.FC = () => {
             return (
               <div
                 key={task.id}
-                className="p-4 sm:p-5 nq-card rounded-2xl space-y-3 flex flex-col justify-between"
+                className="p-4 sm:p-5 nq-card rounded-2xl space-y-3 flex flex-col justify-between h-full"
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="flex-1 min-w-0">

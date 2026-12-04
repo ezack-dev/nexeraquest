@@ -65,7 +65,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({ campaignId, campaignTi
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="nq-card relative w-full max-w-2xl rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+      <div className="nq-card relative w-full max-w-2xl rounded-t-2xl rounded-b-none sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-[#34F5BE]/10 border border-[#34F5BE]/20 flex items-center justify-center">

@@ -130,7 +130,7 @@ export const QuestModal: React.FC<QuestModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-lg nq-card border-t sm:border border-white/[0.12] rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative w-full max-w-lg nq-card border-t sm:border border-white/[0.12] rounded-t-2xl rounded-b-none sm:rounded-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-white/[0.08] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">

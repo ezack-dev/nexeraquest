@@ -81,29 +81,31 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#06070B]/80 backdrop-blur-2xl border-b border-white/[0.07]">
-        <div className="max-w-6xl mx-auto px-3.5 sm:px-6">
-          {/* Primary Row */}
-          <div className="flex items-center justify-between h-[60px] gap-2">
+      <header className="sticky top-0 z-40 bg-[#06070B]/88 backdrop-blur-2xl border-b border-white/[0.08]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6">
+          {/* Primary Bar */}
+          <div className="flex items-center justify-between h-14 sm:h-[60px] gap-2.5">
             {/* Brand */}
             <button
               type="button"
               onClick={() => setSurface('miniapp')}
-              className="flex items-center gap-2.5 text-left focus:outline-none shrink-0 group"
+              className="flex items-center gap-2 text-left focus:outline-none shrink-0 group min-w-0"
             >
-              <div className="w-8 h-8 rounded-xl nq-card flex items-center justify-center group-hover:border-[#38BDF8]/40 transition">
+              <div className="w-8 h-8 rounded-xl nq-card flex items-center justify-center group-hover:border-[#38BDF8]/40 transition shrink-0">
                 <NexeraLogo />
               </div>
-              <span className="font-display font-bold text-[15px] tracking-[-0.03em] text-white">
-                Nexera<span className="text-[#38BDF8]">Quest</span>
-              </span>
+              <div className="leading-tight">
+                <span className="font-display font-bold text-[14px] sm:text-[15px] tracking-[-0.03em] text-white block">
+                  Nexera<span className="text-[#38BDF8]">Quest</span>
+                </span>
+              </div>
             </button>
 
             {/* Desktop Admin Workspace Switcher */}
             {isAdmin && (
               <nav
                 aria-label="Workspace surface"
-                className="hidden md:flex items-center p-1 nq-inset rounded-xl gap-0.5"
+                className="hidden md:flex items-center p-1 nq-inset rounded-xl gap-1"
               >
                 {surfaceTabs.map((tab) => {
                   const Icon = tab.icon;
@@ -113,13 +115,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                       key={tab.id}
                       type="button"
                       onClick={() => setSurface(tab.id)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all ${
+                      className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-all ${
                         active
-                          ? 'bg-[#2D8CFF]/15 text-white border border-[#2D8CFF]/30 shadow-[inset_0_1px_0_rgba(125,194,255,0.18)]'
+                          ? 'bg-[#2D8CFF]/18 text-white border border-[#2D8CFF]/35 shadow-[inset_0_1px_0_rgba(125,194,255,0.2)] font-semibold'
                           : 'text-slate-400 hover:text-slate-200 border border-transparent'
                       }`}
                     >
-                      <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#38BDF8]' : ''}`} />
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#38BDF8]' : ''}`} />
                       <span>{tab.fullLabel}</span>
                     </button>
                   );
@@ -128,17 +130,17 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
             )}
 
             {/* Account & Balance Summary */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 min-w-0">
               {user && (
                 <div className="flex items-center gap-1.5 text-xs">
-                  <div className="flex items-center gap-1.5 px-2.5 py-1.5 nq-reward-pill rounded-xl font-mono font-semibold tabular-nums">
+                  <div className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1.5 nq-reward-pill rounded-xl font-mono font-semibold tabular-nums h-9">
                     <Wallet className="w-3.5 h-3.5 text-[#20E3B2] shrink-0" />
-                    <span>${balance?.available?.toFixed(2) ?? '0.00'}</span>
-                    <span className="hidden sm:inline text-[#34F5BE]/70 text-[10px]">USDT</span>
+                    <span className="text-[12px]">${balance?.available?.toFixed(2) ?? '0.00'}</span>
+                    <span className="hidden sm:inline text-[#34F5BE]/75 text-[10px]">USDT</span>
                   </div>
 
-                  <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 nq-card rounded-xl text-slate-200 text-xs tabular-nums">
-                    <Shield className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 nq-card rounded-xl text-slate-200 text-xs tabular-nums h-9">
+                    <Shield className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
                     <span className="font-mono text-[12px]">{user.trustScore}/100</span>
                   </div>
                 </div>
@@ -148,7 +150,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                 <button
                   type="button"
                   onClick={() => setShowLoginModal(true)}
-                  className="flex items-center gap-1.5 px-3.5 py-1.5 nq-btn-primary rounded-xl text-xs font-semibold min-h-[36px]"
+                  className="flex items-center gap-1.5 px-3.5 py-1.5 nq-btn-primary rounded-xl text-xs font-semibold h-9"
                 >
                   <LogIn className="w-3.5 h-3.5 shrink-0" />
                   <span>Sign in</span>
@@ -160,19 +162,19 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
                     onClick={() => setMenuOpen((prev) => !prev)}
                     aria-expanded={menuOpen}
                     aria-haspopup="menu"
-                    className="flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 nq-card hover:border-white/[0.16] rounded-xl text-xs text-slate-200 transition min-h-[36px]"
+                    className="flex items-center gap-1.5 pl-1.5 pr-2 sm:pr-2.5 py-1 nq-card hover:border-white/[0.16] rounded-xl text-xs text-slate-200 transition h-9"
                   >
                     <UserAvatar
                       user={user}
-                      sizeClass="w-5 h-5"
-                      roundedClass="rounded-full"
-                      textClass="text-[9px]"
+                      sizeClass="w-6 h-6"
+                      roundedClass="rounded-lg"
+                      textClass="text-[10px]"
                     />
-                    <span className="font-medium max-w-[68px] sm:max-w-[120px] truncate">
+                    <span className="font-medium max-w-[92px] sm:max-w-[140px] truncate">
                       @{user.username || 'user'}
                     </span>
                     <ChevronDown
-                      className={`w-3.5 h-3.5 text-slate-500 transition-transform ${menuOpen ? 'rotate-180' : ''}`}
+                      className={`w-3.5 h-3.5 text-slate-500 transition-transform shrink-0 ${menuOpen ? 'rotate-180' : ''}`}
                     />
                   </button>
 
@@ -347,29 +349,34 @@ export const Navbar: React.FC<NavbarProps> = ({ currentSurface, setSurface }) =>
             </div>
           </div>
 
-          {/* Mobile Compact Admin Surface Tabs */}
+          {/* Mobile Segmented Admin Dock */}
           {isAdmin && (
-            <nav aria-label="Mobile workspace surface" className="md:hidden grid grid-cols-3 gap-1 pb-2.5">
-              {surfaceTabs.map((tab) => {
-                const Icon = tab.icon;
-                const active = currentSurface === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setSurface(tab.id)}
-                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl text-xs font-medium transition-all ${
-                      active
-                        ? 'bg-[#2D8CFF]/15 text-white border border-[#2D8CFF]/30'
-                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                    }`}
-                  >
-                    <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#38BDF8]' : ''}`} />
-                    <span className="truncate">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
+            <div className="md:hidden pb-2.5">
+              <nav
+                aria-label="Mobile workspace surface"
+                className="grid grid-cols-3 gap-1 p-1 nq-inset rounded-xl"
+              >
+                {surfaceTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = currentSurface === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setSurface(tab.id)}
+                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-all min-h-[34px] ${
+                        active
+                          ? 'bg-[#2D8CFF]/18 text-white border border-[#2D8CFF]/35 shadow-[inset_0_1px_0_rgba(125,194,255,0.2)] font-semibold'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#38BDF8]' : ''}`} />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
           )}
         </div>
       </header>

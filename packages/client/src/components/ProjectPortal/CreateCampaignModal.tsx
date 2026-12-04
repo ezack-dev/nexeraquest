@@ -122,7 +122,7 @@ export const CreateCampaignModal: React.FC<CreateCampaignModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full sm:max-w-lg nq-card rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative w-full sm:max-w-lg nq-card rounded-t-2xl rounded-b-none sm:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         <div className="px-5 py-4 border-b border-white/[0.07] flex items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base font-bold text-white">Launch Manual Campaign</h2>

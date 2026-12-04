@@ -156,7 +156,7 @@ export const ProjectPortalView: React.FC = () => {
       : activeSponsorProjects.find((p) => p.id === sponsorFilter)?.name || '';
 
   return (
-    <div className="max-w-6xl mx-auto px-3.5 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-12 space-y-5">
       {/* Web3 Sponsor Studio Hero Banner */}
       <div className="relative overflow-hidden rounded-2xl border border-[#38BDF8]/20 bg-gradient-to-br from-[#0A152C] via-[#0B172F] to-[#070B14] p-5 sm:p-6 shadow-[0_20px_50px_-24px_rgba(45,140,255,0.45)]">
         <div
@@ -232,12 +232,12 @@ export const ProjectPortalView: React.FC = () => {
 
       {/* Telemetry KPI Grid */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="nq-card p-4 sm:p-5">
+        <div className="nq-card p-4 sm:p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Verified Actions</span>
             <Users className="w-4 h-4 text-[#38BDF8] shrink-0" />
           </div>
-          <div className="mt-2 flex flex-wrap items-baseline gap-1.5">
+          <div className="mt-2.5 flex flex-wrap items-baseline gap-1.5">
             <span className="font-display text-xl sm:text-2xl font-bold text-white font-mono tabular-nums">
               {totalCompletedActions}
             </span>
@@ -245,12 +245,12 @@ export const ProjectPortalView: React.FC = () => {
           </div>
         </div>
 
-        <div className="nq-vault-card p-4 sm:p-5">
+        <div className="nq-vault-card p-4 sm:p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Active Escrow</span>
             <ShieldCheck className="w-4 h-4 text-[#34F5BE] shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
+          <div className="mt-2.5 flex items-baseline gap-1.5">
             <span className="font-display text-xl sm:text-2xl font-bold text-[#34F5BE] font-mono tabular-nums">
               ${activeEscrowLocked.toFixed(2)}
             </span>
@@ -258,12 +258,12 @@ export const ProjectPortalView: React.FC = () => {
           </div>
         </div>
 
-        <div className="nq-card p-4 sm:p-5">
+        <div className="nq-card p-4 sm:p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Paid Out</span>
             <DollarSign className="w-4 h-4 text-amber-400 shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
+          <div className="mt-2.5 flex items-baseline gap-1.5">
             <span className="font-display text-xl sm:text-2xl font-bold text-slate-100 font-mono tabular-nums">
               ${totalBudgetSpent.toFixed(2)}
             </span>
@@ -271,12 +271,12 @@ export const ProjectPortalView: React.FC = () => {
           </div>
         </div>
 
-        <div className="nq-card p-4 sm:p-5">
+        <div className="nq-card p-4 sm:p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between text-slate-400 text-xs">
             <span>Live Campaigns</span>
             <Activity className="w-4 h-4 text-[#38BDF8] shrink-0" />
           </div>
-          <div className="mt-2 flex items-baseline gap-1.5">
+          <div className="mt-2.5 flex items-baseline gap-1.5">
             <span className="font-display text-xl sm:text-2xl font-bold text-white font-mono tabular-nums">
               {scopedCampaigns.filter((c) => c.status === 'ACTIVE').length}
             </span>
@@ -416,7 +416,7 @@ export const ProjectPortalView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setExportCampaign(camp)}
-                        className="nq-btn-secondary flex-1 py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
+                        className="nq-btn-secondary flex-1 min-w-[calc(50%-0.25rem)] py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
                       >
                         <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
                         <span>Export</span>
@@ -426,7 +426,7 @@ export const ProjectPortalView: React.FC = () => {
                           type="button"
                           disabled={togglingId === camp.id}
                           onClick={() => handleTogglePause(camp)}
-                          className="nq-btn-secondary flex-1 py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px] disabled:opacity-50"
+                          className="nq-btn-secondary flex-1 min-w-[calc(50%-0.25rem)] py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px] disabled:opacity-50"
                         >
                           {camp.status === 'ACTIVE' ? (
                             <>
@@ -448,7 +448,7 @@ export const ProjectPortalView: React.FC = () => {
                             setTopUpSlotsInput('25');
                             setTopUpTarget(camp);
                           }}
-                          className="nq-btn-secondary flex-1 py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
+                          className="nq-btn-secondary flex-1 min-w-[calc(50%-0.25rem)] py-2 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 min-h-[38px]"
                         >
                           <PlusCircle className="w-3.5 h-3.5 text-[#34F5BE]" />
                           <span>Top Up</span>
@@ -458,7 +458,7 @@ export const ProjectPortalView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setConfirmCloseTarget(camp)}
-                          className="flex-1 py-2 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 rounded-xl text-xs font-medium min-h-[38px] transition-colors"
+                          className="flex-1 min-w-[calc(50%-0.25rem)] py-2 px-3 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 rounded-xl text-xs font-medium min-h-[38px] transition-colors"
                         >
                           Close & Refund
                         </button>
@@ -466,7 +466,7 @@ export const ProjectPortalView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteTarget(camp)}
-                        className="py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl text-xs font-medium min-h-[38px] inline-flex items-center justify-center gap-1.5 transition-colors"
+                        className="flex-1 min-w-[calc(50%-0.25rem)] py-2 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-xl text-xs font-medium min-h-[38px] inline-flex items-center justify-center gap-1.5 transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>Delete</span>
@@ -551,69 +551,71 @@ export const ProjectPortalView: React.FC = () => {
                             {camp.status}
                           </span>
                         </td>
-                        <td className="p-4 text-right space-x-1.5 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setExportCampaign(camp)}
-                            className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5"
-                          >
-                            <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
-                            <span>Export</span>
-                          </button>
-
-                          {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
+                        <td className="p-4 text-right align-middle">
+                          <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
                             <button
                               type="button"
-                              disabled={togglingId === camp.id}
-                              onClick={() => handleTogglePause(camp)}
-                              className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5 disabled:opacity-50"
-                            >
-                              {camp.status === 'ACTIVE' ? (
-                                <>
-                                  <Pause className="w-3.5 h-3.5 text-amber-400" />
-                                  <span>Pause</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="w-3.5 h-3.5 text-[#34F5BE]" />
-                                  <span>Resume</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-
-                          {['ACTIVE', 'PAUSED', 'COMPLETED'].includes(camp.status) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setTopUpSlotsInput('25');
-                                setTopUpTarget(camp);
-                              }}
+                              onClick={() => setExportCampaign(camp)}
                               className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5"
                             >
-                              <PlusCircle className="w-3.5 h-3.5 text-[#34F5BE]" />
-                              <span>Top Up</span>
+                              <Download className="w-3.5 h-3.5 text-[#38BDF8]" />
+                              <span>Export</span>
                             </button>
-                          )}
 
-                          {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
+                            {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
+                              <button
+                                type="button"
+                                disabled={togglingId === camp.id}
+                                onClick={() => handleTogglePause(camp)}
+                                className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5 disabled:opacity-50"
+                              >
+                                {camp.status === 'ACTIVE' ? (
+                                  <>
+                                    <Pause className="w-3.5 h-3.5 text-amber-400" />
+                                    <span>Pause</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play className="w-3.5 h-3.5 text-[#34F5BE]" />
+                                    <span>Resume</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
+
+                            {['ACTIVE', 'PAUSED', 'COMPLETED'].includes(camp.status) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTopUpSlotsInput('25');
+                                  setTopUpTarget(camp);
+                                }}
+                                className="nq-btn-secondary px-2.5 py-1.5 rounded-lg text-xs font-medium transition inline-flex items-center gap-1.5"
+                              >
+                                <PlusCircle className="w-3.5 h-3.5 text-[#34F5BE]" />
+                                <span>Top Up</span>
+                              </button>
+                            )}
+
+                            {(camp.status === 'ACTIVE' || camp.status === 'PAUSED') && (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCloseTarget(camp)}
+                                className="px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 rounded-lg text-xs font-medium transition inline-flex items-center"
+                              >
+                                <span>Close & Refund</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
-                              onClick={() => setConfirmCloseTarget(camp)}
-                              className="px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/25 rounded-lg text-xs font-medium transition inline-flex items-center"
+                              onClick={() => setConfirmDeleteTarget(camp)}
+                              className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-lg text-xs font-medium transition inline-flex items-center gap-1"
                             >
-                              <span>Close & Refund</span>
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
                             </button>
-                          )}
-
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteTarget(camp)}
-                            className="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 rounded-lg text-xs font-medium transition inline-flex items-center gap-1"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>Delete</span>
-                          </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -633,7 +635,7 @@ export const ProjectPortalView: React.FC = () => {
             if (e.target === e.currentTarget) setConfirmCloseTarget(null);
           }}
         >
-          <div className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <div className="nq-card w-full max-w-md rounded-t-2xl rounded-b-none sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
             <h3 className="font-display text-base font-bold text-white">Close Campaign & Refund</h3>
             <p className="text-[13px] text-slate-400 leading-relaxed">
               Closing <strong className="text-slate-200">{confirmCloseTarget.title}</strong> stops new claims and refunds{' '}
@@ -676,7 +678,7 @@ export const ProjectPortalView: React.FC = () => {
             if (e.target === e.currentTarget) setConfirmDeleteTarget(null);
           }}
         >
-          <div className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          <div className="nq-card w-full max-w-md rounded-t-2xl rounded-b-none sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
             <h3 className="font-display text-base font-bold text-white">Delete Campaign Permanently</h3>
             <p className="text-[13px] text-slate-400 leading-relaxed">
               Removing <strong className="text-slate-200">{confirmDeleteTarget.title}</strong> deletes it completely
@@ -738,7 +740,7 @@ export const ProjectPortalView: React.FC = () => {
         >
           <form
             onSubmit={handleTopUpSubmit}
-            className="nq-card w-full max-w-md rounded-t-2xl sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+            className="nq-card w-full max-w-md rounded-t-2xl rounded-b-none sm:rounded-2xl p-5 sm:p-6 space-y-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
           >
             <div>
               <h3 className="font-display text-base font-bold text-white">Top Up Campaign Slots</h3>

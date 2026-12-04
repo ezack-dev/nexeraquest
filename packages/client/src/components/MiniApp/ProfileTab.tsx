@@ -115,9 +115,9 @@ export const ProfileTab: React.FC = () => {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
         {/* Left: Identity & Trust Card */}
-        <div className="lg:col-span-5 space-y-3.5">
+        <div className="lg:col-span-5 space-y-4">
           <div className="p-5 nq-vault-card rounded-2xl space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3.5 min-w-0">
@@ -267,12 +267,12 @@ export const ProfileTab: React.FC = () => {
                 type="text"
                 readOnly
                 value={referralLink}
-                className="flex-1 min-w-0 nq-inset rounded-xl px-3 py-2 text-xs text-slate-300 font-mono select-all focus:outline-none"
+                className="flex-1 min-w-0 h-10 nq-inset rounded-xl px-3 text-xs text-slate-300 font-mono select-all focus:outline-none"
               />
               <button
                 type="button"
                 onClick={copyRefLink}
-                className="px-4 py-2 nq-btn-primary rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 min-h-[38px]"
+                className="h-10 px-4 nq-btn-primary rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -333,12 +333,12 @@ export const ProfileTab: React.FC = () => {
                 value={xInput}
                 onChange={(e) => setXInput(e.target.value)}
                 placeholder="@your_x_handle or https://x.com/..."
-                className="flex-1 min-w-0 nq-inset rounded-xl px-3 py-2 text-xs text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
+                className="flex-1 min-w-0 h-10 nq-inset rounded-xl px-3 text-xs text-slate-200 font-mono placeholder-slate-500 focus:outline-none focus:border-[#38BDF8]"
               />
               <button
                 type="submit"
                 disabled={savingX || !xInput.trim()}
-                className="nq-btn-secondary px-3.5 py-2 rounded-xl text-xs font-semibold shrink-0 min-h-[38px] disabled:opacity-50"
+                className="nq-btn-secondary h-10 px-3.5 rounded-xl text-xs font-semibold shrink-0 disabled:opacity-50"
               >
                 {savingX ? 'Saving...' : displayUser?.xHandle ? 'Update' : 'Link X'}
               </button>

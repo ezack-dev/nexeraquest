@@ -157,9 +157,9 @@ export const DiscoverTab: React.FC = () => {
       </div>
 
       {/* Search & Category Controls */}
-      <div className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <div className="relative flex-1">
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2.5 items-center">
+          <div className="relative">
             <label htmlFor="quest-search" className="sr-only">
               Search campaigns by project or task
             </label>
@@ -171,7 +171,7 @@ export const DiscoverTab: React.FC = () => {
               placeholder="Search protocols, sponsors, or tasks..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-9 py-2.5 nq-inset rounded-xl text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#38BDF8] transition"
+              className="w-full h-[42px] pl-10 pr-9 nq-inset rounded-xl text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none focus:border-[#38BDF8] transition"
             />
             {search && (
               <button
@@ -185,7 +185,7 @@ export const DiscoverTab: React.FC = () => {
             )}
           </div>
 
-          <div className="shrink-0">
+          <div>
             <label htmlFor="quest-sort" className="sr-only">
               Sort quests
             </label>
@@ -193,7 +193,7 @@ export const DiscoverTab: React.FC = () => {
               id="quest-sort"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as 'newest' | 'reward_desc' | 'spots_desc')}
-              className="w-full sm:w-auto nq-inset rounded-xl px-3.5 py-2.5 text-[13px] text-slate-200 focus:outline-none focus:border-[#38BDF8] transition"
+              className="w-full sm:w-auto h-[42px] nq-inset rounded-xl px-3.5 text-[13px] text-slate-200 focus:outline-none focus:border-[#38BDF8] transition"
             >
               <option value="newest">Newest First</option>
               <option value="reward_desc">Highest Reward</option>
@@ -202,7 +202,7 @@ export const DiscoverTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Campaign categories">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5" role="group" aria-label="Campaign categories">
           {categories.map((c) => {
             const active = selectedCategory === c.id;
             return (
@@ -210,7 +210,7 @@ export const DiscoverTab: React.FC = () => {
                 key={c.id}
                 type="button"
                 onClick={() => setSelectedCategory(c.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all border ${active
+                className={`h-8 px-3 rounded-xl text-xs font-medium transition-all border shrink-0 inline-flex items-center ${active
                     ? 'bg-[#2D8CFF]/15 text-white border-[#2D8CFF]/40 shadow-[inset_0_1px_0_rgba(125,194,255,0.2)] font-semibold'
                     : 'bg-[#0E1118]/90 text-slate-400 border-white/[0.07] hover:text-slate-200 hover:border-white/[0.15]'
                   }`}
@@ -221,7 +221,7 @@ export const DiscoverTab: React.FC = () => {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Verification methods">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap pb-0.5" role="group" aria-label="Verification methods">
           {proofMethods.map((m) => {
             const active = selectedProofType === m.id;
             return (
@@ -229,7 +229,7 @@ export const DiscoverTab: React.FC = () => {
                 key={m.id}
                 type="button"
                 onClick={() => setSelectedProofType(m.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all border ${active
+                className={`h-7 px-2.5 rounded-lg text-[11px] font-medium transition-all border shrink-0 inline-flex items-center ${active
                     ? 'bg-[#20E3B2]/15 text-[#34F5BE] border-[#20E3B2]/35'
                     : 'bg-transparent text-slate-500 border-white/[0.06] hover:text-slate-300'
                   }`}
@@ -266,7 +266,7 @@ export const DiscoverTab: React.FC = () => {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {campaigns.map((camp) => {
             const usedSlots = Math.max(camp.completedSlots, camp.reservedSlots ?? camp.completedSlots);
             const fillPct = Math.min(100, (usedSlots / camp.targetSlots) * 100);
@@ -279,7 +279,7 @@ export const DiscoverTab: React.FC = () => {
                 type="button"
                 key={camp.id}
                 onClick={() => setSelectedCampaign(camp)}
-                className="w-full text-left group overflow-hidden nq-card-interactive rounded-2xl cursor-pointer flex flex-col"
+                className="w-full h-full text-left group overflow-hidden nq-card-interactive rounded-2xl cursor-pointer flex flex-col"
               >
                 <CampaignBanner
                   bannerUrl={camp.bannerUrl}
@@ -288,7 +288,7 @@ export const DiscoverTab: React.FC = () => {
                   title={camp.title}
                   heightClass="h-28"
                   roundedClass="rounded-none"
-                  className="border-x-0 border-t-0 border-b border-white/[0.08]"
+                  className="w-full border-x-0 border-t-0 border-b border-white/[0.08] shrink-0"
                   topRight={
                     <span className="px-2.5 py-1 rounded-xl nq-reward-pill font-mono font-semibold text-xs tabular-nums whitespace-nowrap">
                       +{camp.rewardPerAction.toFixed(2)} USDT
@@ -302,7 +302,7 @@ export const DiscoverTab: React.FC = () => {
                   }
                 />
 
-                <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+                <div className="p-4 sm:p-5 w-full flex-1 flex flex-col justify-between">
                   <div>
                     {/* Title & Description */}
                     <h2 className="font-display text-[15px] font-semibold text-white tracking-[-0.02em] leading-snug break-words">

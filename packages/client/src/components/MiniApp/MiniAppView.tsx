@@ -16,7 +16,7 @@ export const MiniAppView: React.FC = () => {
   ];
 
   return (
-    <div className="max-w-5xl mx-auto min-h-[calc(100vh-5rem)] flex flex-col px-3.5 sm:px-6 pt-5 pb-28">
+    <div className="max-w-6xl mx-auto min-h-[calc(100vh-5rem)] flex flex-col px-4 sm:px-6 pt-4 sm:pt-6 pb-28">
       <div className="flex-1">
         {activeTab === 'discover' && <DiscoverTab />}
         {activeTab === 'tasks' && <MyTasksTab />}

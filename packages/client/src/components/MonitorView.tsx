@@ -300,12 +300,12 @@ export const MonitorView: React.FC<MonitorViewProps> = ({ embedded = false, onBa
                 readOnly
                 aria-label={`${item.label} health check URL`}
                 value={item.uri}
-                className="flex-1 min-w-0 bg-[#07090F] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-slate-200 font-mono select-all focus:outline-none focus:border-[#38BDF8]/50"
+                className="flex-1 min-w-0 h-9 bg-[#07090F] border border-white/[0.08] rounded-xl px-3 text-xs text-slate-200 font-mono select-all focus:outline-none focus:border-[#38BDF8]/50"
               />
               <button
                 type="button"
                 onClick={() => copyUri(item.uri, item.label)}
-                className="nq-btn-secondary px-3 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 shrink-0 min-h-[36px]"
+                className="nq-btn-secondary h-9 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 shrink-0"
               >
                 {copiedUri === item.label ? (
                   <>
@@ -372,7 +372,7 @@ export const MonitorView: React.FC<MonitorViewProps> = ({ embedded = false, onBa
   if (embedded) return body;
 
   return (
-    <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-6 sm:py-8">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-6 pb-12">
       <div className="nq-card p-4 sm:p-6">
         {body}
       </div>
